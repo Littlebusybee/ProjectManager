@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project &amp; BOM Manager</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232563eb'/><path d='M11 22V10h5.5a4 4 0 010 8H11' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round'/></svg>">
+</head>
+<body>
+
+<!-- sign-in -->
+<div id="loginView" class="login-wrap hidden">
+  <form class="login-card" id="loginForm" autocomplete="off">
+    <div class="login-logo">
+      <svg viewBox="0 0 32 32" width="42" height="42"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M11 22V10h5.5a4 4 0 010 8H11" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>
+    </div>
+    <h1 id="loginTitle">PrjMngBOM</h1>
+    <p class="login-sub" data-i18n="app.tagline">PrjMngBOM · project schedule and BOM cost in one place</p>
+    <label><span data-i18n="auth.username">Username</span><input name="username" placeholder="admin" autocomplete="username" required></label>
+    <label><span data-i18n="auth.password">Password</span><input name="password" type="password" placeholder="••••••" autocomplete="current-password" required></label>
+    <button class="btn primary block" type="submit" data-i18n="auth.signIn">Sign In</button>
+    <div class="login-err" id="loginErr"></div>
+  </form>
+</div>
+
+<!-- main app -->
+<div id="appView" class="app hidden">
+  <aside class="sidebar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M11 22V10h5.5a4 4 0 010 8H11" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>
+      <div>
+        <b id="brandTitle">PrjMngBOM</b>
+        <span data-i18n="app.sidebarSub">Projects · Tasks · BOM Cost</span>
+      </div>
+    </div>
+    <nav id="nav">
+      <a href="#/dashboard" data-view="dashboard"><i class="ico">▤</i><span data-i18n="nav.dashboard">Dashboard</span></a>
+      <a href="#/projects" data-view="projects"><i class="ico">▦</i><span data-i18n="nav.projects">Projects</span></a>
+      <a href="#/tasks" data-view="tasks"><i class="ico">✓</i><span data-i18n="nav.tasks">Tasks</span></a>
+      <a href="#/bom" data-view="bom"><i class="ico">≡</i><span data-i18n="nav.bom">BOM Items</span></a>
+      <a href="#/stats" data-view="stats"><i class="ico">◔</i><span data-i18n="nav.stats">Cost Analysis</span></a>
+      <a href="#/settings" data-view="settings"><i class="ico">⚙</i><span data-i18n="nav.settings">Settings</span></a>
+    </nav>
+    <div class="side-foot">
+      <div class="me" id="meBox"></div>
+      <button class="btn ghost sm block" id="langBtn" title="Switch language / 切换语言">EN</button>
+      <button class="btn ghost sm block" id="logoutBtn" data-i18n="auth.signOut">Sign Out</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="crumb" id="crumb"></div>
+      <div class="top-actions" id="topActions"></div>
+    </header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root"></div>
+<script src="/i18n.js"></script>
+<script src="/views.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

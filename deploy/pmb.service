@@ -1,0 +1,53 @@
+[Unit]
+Description=PrjMngBOM - project management with BOM cost accounting
+Documentation=file:///opt/pmb/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pmb
+Group=pmb
+WorkingDirectory=/opt/pmb
+
+# Port, data directory and backend type are set here; afterwards run systemctl daemon-reload && systemctl restart pmb
+Environment=PMB_PORT=8080
+Environment=PMB_HOST=127.0.0.1
+Environment=PMB_DATA_DIR=/var/lib/pmb
+Environment=PMB_PROFILE=sqlite
+Environment=PMB_DEMO=false
+Environment=TZ=Asia/Shanghai
+
+# Fine on a 512 MB box; raise to -Xmx512m when memory allows
+ExecStart=/usr/bin/java -Xms64m -Xmx320m -XX:+UseSerialGC \
+          -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai \
+          -jar /opt/pmb/pmb.jar
+
+Restart=always
+RestartSec=5
+SuccessExitStatus=143
+TimeoutStopSec=20
+
+# Baseline hardening: the data directory is the only writable path
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+ReadWritePaths=/var/lib/pmb
+
+# File descriptors
+LimitNOFILE=8192
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=pmb
+
+[Install]
+WantedBy=multi-user.target

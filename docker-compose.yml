@@ -1,0 +1,55 @@
+# Project & BOM cost management - one-command deployment
+#
+#   SQLite (default, no external dependency):
+#     docker compose up -d --build
+#
+#   PostgreSQL (separate database, data is not shared):
+#     PMB_PG_PASS=choose-a-strong-one docker compose --profile pg up -d --build
+#
+#   Data lives in ./data (SQLite database / backups) and survives container removal.
+
+services:
+  pmb:
+    build: .
+    image: pmb:1.2.0
+    container_name: pmb
+    restart: unless-stopped
+    ports:
+      # Loopback only, fronted by nginx; use "8080:8080" to expose directly
+      - "127.0.0.1:8080:8080"
+    environment:
+      PMB_PROFILE: ${PMB_PROFILE:-sqlite}
+      PMB_PORT: "8080"
+      PMB_HOST: 0.0.0.0
+      PMB_DATA_DIR: /data
+      PMB_DEMO: ${PMB_DEMO:-false}
+      PMB_PG_URL: jdbc:postgresql://pg:5432/pmb
+      PMB_PG_USER: pmb
+      PMB_PG_PASS: ${PMB_PG_PASS:-pmb}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data:/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  pg:
+    image: postgres:16-alpine
+    container_name: pmb-pg
+    profiles: ["pg"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pmb
+      POSTGRES_USER: pmb
+      POSTGRES_PASSWORD: ${PMB_PG_PASS:-pmb}
+      TZ: Asia/Shanghai
+    volumes:
+      - ./pgdata:/var/lib/postgresql/data
+    # Not published on the host; reachable only inside the compose network
+    expose:
+      - "5432"
+    mem_limit: 256m
