@@ -4,6 +4,14 @@ One setup program does everything: it bundles a Java runtime, registers a boot-t
 
 Setup file name: `ProjectManager-Setup-<version>.exe` (for example `ProjectManager-Setup-1.2.6.exe`). It is published as a **Release** asset, never committed to git.
 
+## 0. One installer body, optional variants
+
+`ProjectManager.iss` holds the whole installer; its project links default to this repository and its output is `ProjectManager-Setup-<version>.exe`.
+
+A **variant** is a tiny `ProjectManager-<name>.iss` beside it that only overrides `MyAppURL` and `OutputSuffix`, giving `ProjectManager-Setup-<version>-<name>.exe` for another hosting mirror. Variant files are not part of this repository; the ones you add stay local (or on your own mirror).
+
+Every build — body or variant — shares **the same AppId, service name (`ProjectManager`), install path and data directory**, so installing one over the other is an in-place upgrade that keeps the database and the password. Two builds never coexist.
+
 ## 1. Installing (what an end user does)
 
 1. Double-click `ProjectManager-Setup-*.exe` and accept the UAC prompt.
@@ -63,20 +71,34 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 `
   -JarPath '..\..\..\target\pmb.jar'
 ```
 
-`build.ps1` trims a runtime with jlink (about 46 MB; the module set covers Spring Boot 3.4 + SQLite), copies `pmb.jar`, and calls `ISCC`; the result lands in `dist\ProjectManager-Setup-<version>.exe`.
+`build.ps1` trims a runtime with jlink (about 46 MB; the module set covers Spring Boot 3.4 + SQLite), copies `pmb.jar`, then compiles the body plus every `ProjectManager-*.iss` variant it finds, writing into `dist\`:
+
+```
+dist\ProjectManager-Setup-<version>.exe               # body
+dist\ProjectManager-Setup-<version>-<name>.exe        # each variant present in the folder
+```
+
+Body only (no variants):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Variant main
+```
+
+Variants are **discovered, not hard-coded**: with none in the folder, `build.ps1` builds just the body instead of failing.
 
 Compiling alone (runtime already prepared):
 
 ```powershell
-ISCC.exe ProjectManager.iss
+ISCC.exe ProjectManager.iss            # body
+ISCC.exe ProjectManager-<name>.iss     # variant (includes the body internally)
 ```
 
 | File | Purpose |
 | --- | --- |
-| `ProjectManager.iss` | The wizard: port page, password page, service registration hook, uninstall hook |
+| `ProjectManager.iss` | The installer body: port page, password page, service registration hook, uninstall hook; `MyAppURL` and `OutputSuffix` use `#ifndef` defaults so a variant can override them |
 | `setup-service.ps1` | Registers the scheduled task, starts the service, waits for the health check, sets the password through the API, opens the firewall |
 | `uninstall-service.ps1` | Stops and removes the task, removes the firewall rule, keeps the data |
-| `build.ps1` | One-shot jlink + ISCC build |
+| `build.ps1` | One-shot jlink + ISCC build, discovers variants |
 | `app.ico` / `app.png` | Installer and shortcut icons |
 
 ## 6. Troubleshooting

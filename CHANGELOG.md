@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The three deployment scripts (`setup-service.ps1`, `uninstall-service.ps1`, `install-task.ps1`) parse under Windows PowerShell 5.1, so Windows 10 needs no PowerShell 7
 - The installer bundles the trimmed JRE and `msvcp140 / vcruntime140 / ucrtbase`; a clean Windows 10 machine needs neither Java nor the VC++ redistributable
 - The installer executable is not committed to git; it ships as a Release asset (`dist/ProjectManager-Setup-<version>.exe` is a local build product)
+- The installer is split into a body plus optional variants: `ProjectManager.iss` carries everything and defaults its project links to this repository, while a small `ProjectManager-<name>.iss` overrides only `MyAppURL` and `OutputSuffix` to produce `ProjectManager-Setup-<version>-<name>.exe` for another mirror. `build.ps1` discovers variants automatically (`-Variant main` builds only the body), and every build shares the same AppId, service name, paths and data directory, so any build upgrades any other
 
 ## [1.2.5] - 2026-12-24
 

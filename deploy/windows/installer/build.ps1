@@ -1,10 +1,16 @@
 <#
 .SYNOPSIS
-    Builds dist\ProjectManager-Setup-<version>.exe : bundles a trimmed JRE, the application jar and the
-    installer scripts, then compiles the Inno Setup script.
+    Builds the Windows installer(s) into dist\ : bundles a trimmed JRE, the application jar and the
+    installer scripts, then compiles the Inno Setup script(s).
+
+    ProjectManager.iss is the shared body (project links default to the GitHub repository). Any
+    ProjectManager-<name>.iss sitting next to it is a variant that only overrides MyAppURL and
+    OutputSuffix, producing dist\ProjectManager-Setup-<version>-<name>.exe. All variants share AppId,
+    service name, paths and data directory, so any build upgrades any other.
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File build.ps1
+    powershell -ExecutionPolicy Bypass -File build.ps1                      # body + every variant found
+    powershell -ExecutionPolicy Bypass -File build.ps1 -Variant main        # body only
     powershell -ExecutionPolicy Bypass -File build.ps1 -JdkHome 'C:\Program Files\Java\jdk-17' `
         -JarPath '..\..\..\target\pmb.jar' -Iscc 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 #>
@@ -13,6 +19,8 @@ param(
     [string]$JdkHome = '',
     [string]$JarPath = '',
     [string]$Iscc = '',
+    [ValidateSet('main', 'variants', 'all')]
+    [string]$Variant = 'all',
     [switch]$SkipJre
 )
 
@@ -83,9 +91,32 @@ if (-not $Iscc) {
 if (-not $Iscc) { throw 'ISCC.exe (Inno Setup 6) not found. Install Inno Setup or pass -Iscc.' }
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-Write-Host "==> compiling installer"
-& $Iscc (Join-Path $here 'ProjectManager.iss')
-if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
 
-$exe = Get-ChildItem $dist -Filter 'ProjectManager-Setup-*.exe' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-Write-Host ("==> done: {0} ({1:N1} MB)" -f $exe.FullName, ($exe.Length / 1MB)) -ForegroundColor Green
+$ver = (Select-String -Path (Join-Path $here 'ProjectManager.iss') -Pattern '^#define MyAppVersion "([^"]+)"').Matches[0].Groups[1].Value
+
+# The body is ProjectManager.iss; every ProjectManager-<name>.iss next to it is a variant that only
+# overrides MyAppURL and OutputSuffix (typically one per hosting mirror). Variants are discovered, not
+# hard-coded, so a mirror build script can simply be added or left out.
+$plan = @()
+if ($Variant -ne 'variants') {
+    $plan += @{ Iss = 'ProjectManager.iss'; Suffix = '' }
+}
+if ($Variant -ne 'main') {
+    foreach ($v in (Get-ChildItem $here -Filter 'ProjectManager-*.iss' -File | Sort-Object Name)) {
+        $m = Select-String -Path $v.FullName -Pattern '^\s*#define\s+OutputSuffix\s+"([^"]*)"'
+        $suffix = if ($m) { $m.Matches[0].Groups[1].Value } else { '-' + ($v.BaseName -replace '^ProjectManager-', '') }
+        $plan += @{ Iss = $v.Name; Suffix = $suffix }
+    }
+}
+if (-not $plan) { throw 'nothing to build: no installer script matched the requested variant' }
+
+foreach ($p in $plan) {
+    $iss = Join-Path $here $p.Iss
+    if (-not (Test-Path -LiteralPath $iss)) { throw "installer script not found: $iss" }
+    Write-Host "==> compiling $($p.Iss)"
+    & $Iscc $iss
+    if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $($p.Iss)" }
+    $expected = Join-Path $dist "ProjectManager-Setup-$ver$($p.Suffix).exe"
+    if (-not (Test-Path -LiteralPath $expected)) { throw "expected output missing: $expected" }
+    Write-Host ("==> done: {0} ({1:N1} MB)" -f $expected, ((Get-Item $expected).Length / 1MB)) -ForegroundColor Green
+}

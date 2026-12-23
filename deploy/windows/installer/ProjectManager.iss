@@ -1,14 +1,26 @@
 ; ProjectManager - Windows installer script (Inno Setup 6.5+)
 ; Build:  ISCC.exe ProjectManager.iss   (or run build.ps1)
-; Output: ..\..\..\dist\ProjectManager-Setup-<version>.exe
+; Output: ..\..\..\dist\ProjectManager-Setup-<version><OutputSuffix>.exe
+; This file is the shared body. A tiny variant file next to it may override MyAppURL and OutputSuffix
+; to produce a build for another hosting mirror:
+;   ProjectManager.iss         - default build, project links point at the GitHub repository
+;   ProjectManager-<name>.iss  - same installer, other links, output name ends with -<name>
+; Everything else (AppId, paths, service name, wizard) is identical, so any build upgrades any other.
+
+#ifndef MyAppURL
+  #define MyAppURL "https://github.com/Littlebusybee/ProjectManager"
+#endif
+#ifndef OutputSuffix
+  #define OutputSuffix ""
+#endif
 
 #define MyAppName "ProjectManager"
 #define MyAppVersion "1.2.6"
 #define MyAppPublisher "Littlebusybee"
-#define MyAppURL "https://github.com/Littlebusybee/ProjectManager"
 #define MyAppId "{{8F3B1C2E-4A55-4C1D-9A7E-2B6C1D9F0A31}"
 
 [Setup]
+#pragma message "Project links: " + MyAppURL + "   output suffix: '" + OutputSuffix + "'"
 AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
@@ -24,7 +36,7 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 OutputDir=..\..\..\dist
-OutputBaseFilename=ProjectManager-Setup-{#MyAppVersion}
+OutputBaseFilename=ProjectManager-Setup-{#MyAppVersion}{#OutputSuffix}
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\app.ico
 UninstallDisplayName={#MyAppName} {#MyAppVersion}

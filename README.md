@@ -140,6 +140,8 @@ On Windows there is only **one shape**: a **background service** — a scheduled
 
 **Entry 1: the installer.** Run `ProjectManager-Setup-<version>.exe` (the executable is never committed to git; it ships as a **Release** asset, and local builds land in `dist/`). Accept the UAC prompt, choose the port and the administrator password in the wizard, and it finishes in about 30 seconds. The bundled trimmed JRE means the target machine needs **no Java and no command line**; the setup registers the boot-time service and opens the firewall for you. Details: [`deploy/windows/installer/README.md`](deploy/windows/installer/README.md).
 
+`ProjectManager.iss` is the shared installer body, and its project links default to this repository. A variant is a tiny `ProjectManager-<name>.iss` beside it that overrides only `MyAppURL` and `OutputSuffix`, producing `ProjectManager-Setup-<version>-<name>.exe` — useful when the same source is published on another mirror. Every build shares the same AppId, service name, paths and data directory, so any one upgrades any other. `build.ps1` discovers variants automatically; `-Variant main` builds only the body.
+
 **System requirements (identical for both entries)**:
 
 - **Windows 10 1607 or newer, or Windows 10 22H2 (19045)**, 64-bit (developed and verified on **Windows 10 Pro 22H2, build 19045**); Windows 7 / 8.1 are not supported (neither Inno Setup 6 nor JRE 17 supports them)
