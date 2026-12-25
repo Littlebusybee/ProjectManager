@@ -10,16 +10,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Manual task ordering**: the task list is ordered by project and then by hand, so one project's tasks always sit together; each row moves with ↑↓. In the project detail the ↑↓ moves a task inside its phase; on the global task page it can cross phases. A new task is appended to the end of its project instead of being inserted first
 - **Editable task phase**: the phase in a task row opens an inline dropdown (both on the task page and in the project detail), and the table regroups as soon as it changes; the create form offers the same choice
 
+### Online update (headline of this release)
+
+- An installed instance discovers new releases on its own and upgrades with one click from the page, without logging in to the server
+  - Checking is fully automatic (25 s after start-up, then hourly, cached for 10 minutes) and there is **no** "check now" button; a freshly found release produces one toast per browser session
+  - An administrator sees "Update vX.Y.Z" in the top bar, and the **System update** card at the bottom of Settings gives the current and newest version, the check time, the download size and the release notes
+  - **One release host per build**: a build only asks the site it was published on, so a GitHub package updates from GitHub only — the "update channel" selector is gone
+  - "Download and update" makes the service download the jar, verify its SHA-256, confirm `Main-Class` is the Spring Boot loader, back up the old jar, swap it in and restart; when the new build does not answer within two minutes the previous jar is restored and the reason is recorded
+  - A scheduled task is restarted with `schtasks /run`; a bare process is restarted from the command line recorded at start-up, `-D` options included
+  - The outcome is written to `update/last-result.json` and `update/update.log` in the data directory, and the Settings card shows the last result
+  - The restart replaces the process, so the session ends: the page says "Updated to vX.Y.Z" and the sign-in form keeps the notice
+
+### Endpoints
+
+- `GET /api/auth/version`: public, returns `{version}`, so the page can confirm the new build answered after a restart
+- `GET /api/update/status`: current version, enabled flag, newest release, download progress, last result (plus the release-source and runtime fields the page no longer shows)
+- `POST /api/update/apply`: run the update, administrator only (there is **no** manual check endpoint; checking belongs to the service)
+
 ### Fixed
 
 - **Startup crashed when the data directory did not exist**: SQLite does not create parent folders, so `--pmb.data-dir` (or `PMB_DATA_DIR`) pointing at a folder that was not there yet failed with `path to '...\prjmngbom.db' does not exist`. The directory (including nested levels) is now created during startup. The installer and the script always created it; the affected case was Option A pointing at a fresh path
 - **The app icon read as "PI"**: the letter P carried an extra vertical stroke that merged with the P at small sizes. It is now a single P, applied to the web favicon, the sign-in and sidebar logo, and the installer and shortcut icons
 - **The docs described the two Windows installs as alternatives to a service**: the Option D heading read "run the installer, or install it as a background service", which suggested the service was optional. On Windows there is only one shape — a background service; the installer and the command-line script are two entry points to it. A comparison table now lists the service name, program location, data directory and uninstall path of each, and warns that the two must not coexist on one machine
+- **The restart command line lost its parameters**: `ProcessHandle.Info.arguments()` returns empty on Windows, so restarting from it dropped `-Dpmb.update.*`, `-Dlogging.file.name` and friends (a test process ended up asking the real host instead of the configured mirror). The line is now rebuilt from `ManagementFactory.getRuntimeMXBean().getInputArguments()` plus `-jar <jar>`, quoting arguments that contain spaces
+- **Rollback waited the full two minutes**: the old code only polled, so a dead process still cost the whole timeout. The new process id is recorded and the rollback starts the moment it exits (measured: 141 s down to 18 s)
+- **100% was shown before the update had finished**: verification, swap and restart are not measurable, and jumping to 100 looked like completion. Those phases now show a sliding stripe without a number, and 100% appears only when the new build answers
+- **"Updated to vv1.2.8" had a double v**: the result row and the completion notice both added a prefix
+- **Redundant internals in the update card and dialog**: no release host and no runtime shape are shown; the release-page button is only offered when a release can only be installed by hand
+- **The release page link was not filled in**: the `%s` in the `-Dpmb.update.page` template was left as is, so the dialog pointed at an address containing `%s`
 
 ### Notes
 
 - Manual ordering endpoint: `POST /api/tasks/{id}/move` with `{"dir":"up|down","same_phase":true|false}`; returns `moved=false` at the edge
 - List endpoints accept `include_archived=0|1` (default 0); an explicit `project_id` query is not filtered by the archive rule
+- The release must carry a `.jar` asset to be applied automatically (a matching `.sha256` is verified when present); an installer-only release is linked instead
+- Only an administrator can trigger an update; a read-only program folder, or Linux / macOS without a task entry point, only produces a notice
+- A mirror or a test feed can be used with `-Dpmb.update.api` (plus `-Dpmb.update.host` and `-Dpmb.update.page`)
 
 ### Compatibility and documentation
 
@@ -29,6 +55,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The installer bundles the trimmed JRE and `msvcp140 / vcruntime140 / ucrtbase`; a clean Windows 10 machine needs neither Java nor the VC++ redistributable
 - The installer executable is not committed to git; it ships as a Release asset (`dist/ProjectManager-Setup-<version>.exe` is a local build product)
 - The installer is split into a body plus optional variants: `ProjectManager.iss` carries everything and defaults its project links to this repository, while a small `ProjectManager-<name>.iss` overrides only `MyAppURL` and `OutputSuffix` to produce `ProjectManager-Setup-<version>-<name>.exe` for another mirror. `build.ps1` discovers variants automatically (`-Variant main` builds only the body), and every build shares the same AppId, service name, paths and data directory, so any build upgrades any other
+- **Coming from 1.2.5 or older**: those builds cannot update themselves, so run this setup once over the old install (the data directory and the current password are kept); from 1.2.6 on, later versions arrive through "Download and update" in the page
 
 ## [1.2.5] - 2026-12-24
 

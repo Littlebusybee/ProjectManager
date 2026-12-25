@@ -44,11 +44,21 @@ Start-ScheduledTask ProjectManager                         # start
 
 Other machines on the LAN reach it at `http://<this-ip>:<port>`, provided the firewall allows it (the setup opens the Domain/Private profiles automatically).
 
-## 3. Uninstalling
+## 3. Upgrading a version that is already installed (v1.2.6 and later)
+
+The service can update itself, so an installed copy usually needs no setup file at all:
+
+1. Sign in as an administrator. 25 s after start-up the service checks the release feed it was built for (then hourly); when a newer release exists the top bar shows **Update vX.Y.Z**.
+2. Open **Settings → System update**, read the version, size and notes, then press **Download and update**. The service downloads the jar into `C:\ProgramData\ProjectManager\data\update\`, verifies it, swaps it in and restarts the task. The page then says "Updated to vX.Y.Z" and asks you to sign in again (the process, and with it the session, was replaced).
+3. If the new build does not answer within two minutes the old jar is restored automatically. The steps and the outcome are in `data\update\update.log` and `data\update\last-result.json`; the previous jar stays as `pmb.jar.previous`.
+
+Installing a newer setup file over the old one still works and keeps the database and password — use it when the release ships no `.jar` asset, or when the machine cannot reach the release feed.
+
+## 4. Uninstalling
 
 Uninstall `ProjectManager` from Settings → Apps, or run `unins000.exe` in the install folder. The uninstaller stops and removes the scheduled task, deletes the program files, then asks whether the database should go too (kept by default).
 
-## 4. Forgotten password
+## 5. Forgotten password
 
 The database stores a password hash, which cannot be reversed. To reset:
 
@@ -60,7 +70,7 @@ Start-ScheduledTask ProjectManager
 
 Deleting the database deletes all data: sign in again with `admin / admin123` and change it immediately. If you want to keep the data, export it from the app first.
 
-## 5. Building the installer yourself
+## 6. Building the installer yourself
 
 Requirements: JDK 17 (with `jlink.exe`; a JRE is not enough) and Inno Setup 6.5 or newer (`ISCC.exe`).
 
@@ -101,7 +111,7 @@ ISCC.exe ProjectManager-<name>.iss     # variant (includes the body internally)
 | `build.ps1` | One-shot jlink + ISCC build, discovers variants |
 | `app.ico` / `app.png` | Installer and shortcut icons |
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 - **Port already in use**: change it in the wizard. `setup-service.ps1` checks first and fails with a log line instead of leaving a half-installed service.
 - **The service will not start**: read `C:\ProgramData\ProjectManager\logs\pmb.log`; the usual causes are a port conflict or data directory permissions.

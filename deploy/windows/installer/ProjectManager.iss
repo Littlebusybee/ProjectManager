@@ -15,7 +15,10 @@
 #endif
 
 #define MyAppName "ProjectManager"
-#define MyAppVersion "1.2.6"
+; build.ps1 passes /DMyAppVersion=<pom version>; the fallback only matters for a bare ISCC call
+#ifndef MyAppVersion
+  #define MyAppVersion "1.2.6"
+#endif
 #define MyAppPublisher "Littlebusybee"
 #define MyAppId "{{8F3B1C2E-4A55-4C1D-9A7E-2B6C1D9F0A31}"
 
@@ -29,7 +32,7 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
-VersionInfoVersion=1.2.6.0
+VersionInfoVersion={#MyAppVersion}.0
 VersionInfoDescription=ProjectManager Setup
 DefaultDirName={autopf}\ProjectManager
 DefaultGroupName={#MyAppName}

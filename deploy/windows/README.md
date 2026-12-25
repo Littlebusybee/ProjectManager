@@ -78,7 +78,7 @@ Get-Content 'C:\ProgramData\pmb\logs\pmb.log' -Tail 50 -Encoding UTF8   # tail t
 
 > The log is UTF-8. PowerShell 5.1 reads ANSI by default, so **pass `-Encoding UTF8`** or non-ASCII text looks garbled (the file itself is fine). Notepad and VS Code open it correctly.
 
-**Upgrade**: copy the new `pmb.jar` over `C:\ProgramData\pmb\pmb.jar`, then `Stop-ScheduledTask` → `Start-ScheduledTask`.
+**Upgrade**: from v1.2.6 on, an administrator can press **Settings → System update → Download and update** and the service replaces its own jar and restarts. By hand, copy the new `pmb.jar` over `<install dir>\pmb.jar`, then `Stop-ScheduledTask` → `Start-ScheduledTask`.
 
 **Backup**: copy the whole `C:\ProgramData\pmb\data` directory (stopping the task first is safest), or download a snapshot from Settings → Backup in the UI.
 

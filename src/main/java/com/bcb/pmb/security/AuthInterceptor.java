@@ -56,7 +56,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         req.setAttribute(SessionUser.ATTR, user);
 
         boolean isPublic = path.equals("/api/auth/login") || path.equals("/api/auth/me")
-                || path.equals("/api/auth/logout");
+                || path.equals("/api/auth/logout") || path.equals("/api/auth/version");
         if (isPublic) {
             return true;
         }
@@ -83,7 +83,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
         boolean adminOnly = path.startsWith("/api/users") || path.startsWith("/api/backup")
                 || (path.equals("/api/settings") && write) || path.equals("/api/settings/test")
-                || (path.equals("/api/dict") && write);
+                || (path.equals("/api/dict") && write) || (path.startsWith("/api/update") && write);
         if (adminOnly && !user.isAdmin()) {
             throw new ApiException("error.admin_only", 403);
         }

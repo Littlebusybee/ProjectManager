@@ -26,7 +26,8 @@ const state = {
   tab: 'overview',
   data: {},
   filters: {},
-  route: null
+  route: null,
+  update: null          // /api/update/status, refreshed after sign-in and from Settings
 };
 
 const SCOPE_PATH = {
@@ -93,7 +94,30 @@ function showLogin() {
   $('#loginView').classList.remove('hidden');
   $('#loginTitle').textContent = state.title;
   document.title = t('app.signInTitle', state.title);
+  showUpdateNoteOnLogin();
   setTimeout(() => { const i = $('#loginForm input[name=username]'); if (i) i.focus(); }, 30);
+}
+
+/* The service restart drops every session, so the result of an update has to survive a reload. */
+const UPD_DONE_KEY = 'pmb.update.done';
+
+function readUpdateNote() {
+  try { return sessionStorage.getItem(UPD_DONE_KEY) || ''; } catch (e) { return ''; }
+}
+
+function showUpdateNoteOnLogin() {
+  const note = $('#loginNote');
+  if (!note) return;
+  const ver = readUpdateNote();
+  if (!ver) { note.classList.add('hidden'); note.textContent = ''; return; }
+  note.textContent = t('upd.doneSignIn', ver);
+  note.classList.remove('hidden');
+}
+
+function clearUpdateNote() {
+  try { sessionStorage.removeItem(UPD_DONE_KEY); } catch (e) { /* private mode */ }
+  const note = $('#loginNote');
+  if (note) { note.classList.add('hidden'); note.textContent = ''; }
 }
 
 function refreshMeBox() {
@@ -128,6 +152,7 @@ async function boot() {
 }
 
 async function afterLogin() {
+  clearUpdateNote();
   /* stored preference wins only when this browser has never chosen a language */
   let saved = null;
   try { saved = localStorage.getItem(LANG_KEY); } catch (e) { /* private mode */ }
@@ -138,6 +163,7 @@ async function afterLogin() {
   showApp();
   state.dict = await api('/api/dict');
   rebuildDictIndex();
+  refreshUpdateStatus();
   if (state.me.must_change) {
     askChangePassword(true);
     return;
@@ -640,8 +666,14 @@ const ACT = {
       toast(t('common.deleted'), 'ok');
       reload();
     } catch (e) { toast(e.message, 'err'); }
-  }
+  },
+  'update-open': () => openUpdateModal()
 };
+
+/* Closing by the marker attribute works for dialogs built outside modal() as well */
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-modal-close]')) closeModal();
+});
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -710,6 +742,258 @@ function oldDisplay(td, v) {
   if (v === '' || v == null) return '<span class="muted">—</span>';
   if (td.dataset.type === 'select') return esc(valLabel(v));
   return esc(v);
+}
+
+/* ---------------------------------------------------------- updates */
+
+let updRetries = 0;
+let updAnnounced = '';
+
+async function refreshUpdateStatus() {
+  try {
+    state.update = await api('/api/update/status');
+  } catch (e) {
+    state.update = null;
+  }
+  renderUpdateSlot();
+  /* announce a new release once per browser session, the check itself is automatic */
+  if (state.update && state.update.update_available && state.update.latest) {
+    const ver = String(state.update.latest.version);
+    if (updAnnounced !== ver) {
+      updAnnounced = ver;
+      toast(t('upd.available', 'v' + ver), 'ok');
+    }
+  }
+  /* the first automatic check runs a while after start-up: look again before giving up */
+  if (state.update && state.update.enabled && !state.update.latest) {
+    updRetries += 1;
+    if (updRetries <= 2) {
+      setTimeout(() => { if (state.me) refreshUpdateStatus(); }, updRetries === 1 ? 20000 : 60000);
+    }
+  }
+  return state.update;
+}
+
+/* Top-bar prompt, drawn outside the routed actions so navigation never wipes it. */
+function renderUpdateSlot() {
+  const slot = $('#updateSlot');
+  if (!slot) return;
+  const u = state.update;
+  const admin = !!(state.me && state.me.role === 'admin');
+  if (!u || !u.update_available || !u.latest || !admin) {
+    slot.innerHTML = '';
+    return;
+  }
+  slot.innerHTML = `<button class="btn sm update" data-act="update-open">`
+    + esc(t('upd.badge', 'v' + u.latest.version)) + '</button>';
+}
+
+function fmtWhen(iso) {
+  if (!iso) return t('upd.never');
+  const d = new Date(String(iso).replace(' ', 'T'));
+  return isNaN(d.getTime()) ? String(iso) : d.toLocaleString(localeName());
+}
+
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v <= 0) return '—';
+  if (v >= 1073741824) return (v / 1073741824).toFixed(1) + ' GB';
+  if (v >= 1048576) return (v / 1048576).toFixed(1) + ' MB';
+  if (v >= 1024) return Math.round(v / 1024) + ' KB';
+  return v + ' B';
+}
+
+/** Why an automatic update is impossible here, as an i18n key; empty when it can run. */
+function updateBlocker(u, r) {
+  if (!r) return 'upd.checkFailed';
+  if (!u.runtime || u.runtime.mode === 'unsupported') return 'upd.manual';
+  if (r.kind !== 'jar') return 'upd.noJar';
+  if (!u.runtime.writable) return 'upd.notWritable';
+  return '';
+}
+
+function openUpdateModal() {
+  const u = state.update;
+  if (!u || !u.latest) return;
+  const r = u.latest;
+  const admin = state.me.role === 'admin';
+  const blocker = updateBlocker(u, r);
+  /* the release page is only offered when the program cannot replace itself */
+  const needPage = blocker === 'upd.noJar' || blocker === 'upd.manual' || r.kind !== 'jar';
+  modalClosable = true;
+  const root = $('#modalRoot');
+  root.innerHTML = `
+    <div class="modal-mask">
+      <div class="modal wide">
+        <h3>${esc(t('upd.title', r.version))}</h3>
+        <div class="modal-bd">
+          <div class="list-item"><span>${esc(t('upd.current'))}</span>
+            <b style="margin-left:auto">v${esc(u.current)} → v${esc(r.version)}</b></div>
+          <div class="list-item"><span>${esc(t('upd.published'))}</span>
+            <span class="who" style="margin-left:auto">${esc(fmtWhen(r.published_at))}</span></div>
+          <div class="list-item"><span>${esc(t('upd.size'))}</span>
+            <span class="who" style="margin-left:auto">${esc(fmtBytes(r.asset_size))}</span></div>
+          ${r.notes ? `<div style="margin-top:10px"><div class="hint">${esc(t('upd.notes'))}</div>
+            <div class="upd-notes">${esc(r.notes)}</div></div>` : ''}
+          <div class="hint" style="margin-top:10px${blocker ? ';color:var(--warn)' : ''}">
+            ${esc(t(blocker || 'upd.startHint'))}</div>
+          ${blocker ? '' : `<div class="hint">${esc(t('upd.whatHappens'))}</div>`}
+        </div>
+        <div class="modal-ft">
+          <button type="button" class="btn" data-modal-close>${esc(t('common.cancel'))}</button>
+          ${needPage ? `<a class="btn" href="${esc(r.page_url)}" target="_blank" rel="noopener">${esc(t('upd.openPage'))}</a>` : ''}
+          ${admin && !blocker ? `<button type="button" class="btn primary" id="updStart">${esc(t('upd.start'))}</button>` : ''}
+        </div>
+      </div>
+    </div>`;
+  const mask = $('.modal-mask');
+  $$('[data-modal-close]', mask).forEach((b) => b.onclick = closeModal);
+  mask.addEventListener('mousedown', (e) => { if (e.target === mask) closeModal(); });
+  const start = $('#updStart');
+  if (start) start.onclick = () => startUpdate(r.version);
+}
+
+function showUpdateProgress(version) {
+  const mask = $('.modal-mask');
+  if (!mask) return;
+  modalClosable = false;
+  mask.innerHTML = `
+    <div class="modal">
+      <h3>${esc(t('upd.inProgress'))}</h3>
+      <div class="modal-bd">
+        <div class="upd-bar"><i id="updBar"></i></div>
+        <div class="list-item" style="border:none">
+          <span id="updState">${esc(t('upd.downloading'))}</span>
+          <b id="updPct" style="margin-left:auto"></b></div>
+        <div class="hint" id="updDetail">v${esc(version)}</div>
+        <div class="hint" id="updHint">${esc(t('upd.startHint'))}</div>
+      </div>
+      <div class="modal-ft" id="updFoot"></div>
+    </div>`;
+}
+
+/* A null percentage means "work in progress, exact share unknown" — the bar slides instead of
+   claiming 100% while the file is still being checked, swapped or the service is starting. */
+function setUpdateProgress(stateKey, percent, detail) {
+  const bar = $('#updBar');
+  const st = $('#updState');
+  const pc = $('#updPct');
+  const dt = $('#updDetail');
+  if (bar) {
+    bar.classList.toggle('indeterminate', percent == null);
+    if (percent != null) bar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+    else bar.style.width = '';
+  }
+  if (st && stateKey) st.textContent = t(stateKey);
+  if (pc) pc.textContent = percent == null ? '' : percent + '%';
+  if (dt && detail) dt.textContent = detail;
+}
+
+function finishUpdate(ok, info) {
+  const mask = $('.modal-mask');
+  const title = mask ? mask.querySelector('h3') : null;
+  const foot = $('#updFoot');
+  if (ok) {
+    if (title) title.textContent = t('upd.done', info);
+    setUpdateProgress('upd.completed', 100, '');
+    const dt = $('#updDetail');
+    if (dt) dt.textContent = t('upd.doneHint');
+    const hint = $('#updHint');
+    if (hint) hint.textContent = '';
+    const bar = $('#updBar');
+    if (bar) bar.classList.add('done');
+    if (foot) foot.innerHTML = `<button type="button" class="btn primary" id="updReload">`
+      + esc(t('upd.reload')) + '</button>';
+    const reloadBtn = $('#updReload');
+    if (reloadBtn) reloadBtn.onclick = () => location.reload();
+    modalClosable = true;
+    /* the old session is gone with the old process: leave a note on the sign-in form */
+    try { sessionStorage.setItem(UPD_DONE_KEY, String(info)); } catch (e) { /* private mode */ }
+  } else {
+    if (title) title.textContent = t('upd.failed');
+    setUpdateProgress('upd.failed', 0, info || '');
+    const hint = $('#updHint');
+    if (hint) hint.textContent = '';
+    const bar = $('#updBar');
+    if (bar) bar.classList.add('bad');
+    modalClosable = true;
+    if (foot) foot.innerHTML = `<button type="button" class="btn" data-modal-close>`
+      + esc(t('common.close')) + '</button>';
+    const closeBtn = foot ? foot.querySelector('[data-modal-close]') : null;
+    if (closeBtn) closeBtn.onclick = closeModal;
+    toast(t('upd.failed'), 'err');
+  }
+}
+
+async function startUpdate(version) {
+  const startBtn = $('#updStart');
+  if (startBtn) startBtn.disabled = true;
+  try {
+    await api('/api/update/apply', { method: 'POST', body: {} });
+  } catch (e) {
+    toast(e.message, 'err');
+    if (startBtn) startBtn.disabled = false;
+    return;
+  }
+  showUpdateProgress(version);
+  pollUpdate(version);
+}
+
+/**
+ * Follows the update to the end. The status endpoint answers while this build still runs;
+ * once it stops, the public version endpoint tells us which build came back.
+ */
+async function pollUpdate(version) {
+  const started = Date.now();
+  let phase = 'apply';
+  let down = false;
+  let stale = 0;
+  while (Date.now() - started < 8 * 60 * 1000) {
+    await new Promise((r) => setTimeout(r, 1200));
+    if (phase === 'apply') {
+      try {
+        const res = await fetch('/api/update/status', { credentials: 'same-origin', cache: 'no-store' });
+        if (res.ok) {
+          const s = await res.json();
+          const p = s.progress || {};
+          if (p.state === 'failed') { finishUpdate(false, p.message); return; }
+          if (p.state === 'downloading') {
+            setUpdateProgress('upd.downloading', p.percent || 0,
+              fmtBytes(p.done) + ' / ' + fmtBytes(p.total));
+          } else if (p.state === 'verifying') {
+            setUpdateProgress('upd.verifying', null, fmtBytes(p.total));
+          } else if (p.state === 'installing') {
+            setUpdateProgress('upd.installing', null, '');
+          } else if (p.state === 'restarting') {
+            phase = 'restart';
+            down = true;
+            setUpdateProgress('upd.restarting', null, '');
+          }
+          continue;
+        }
+        phase = 'restart';
+        down = true;
+      } catch (e) {
+        phase = 'restart';
+        down = true;
+      }
+    }
+    try {
+      const res = await fetch('/api/auth/version', { credentials: 'same-origin', cache: 'no-store' });
+      if (res.ok) {
+        const v = await res.json();
+        if (String(v.version) === String(version)) { finishUpdate(true, String(v.version)); return; }
+        if (down) {
+          stale += 1;
+          if (stale >= 5) { finishUpdate(false, t('upd.restored')); return; }
+        }
+      }
+    } catch (e) {
+      down = true;
+      setUpdateProgress('upd.restarting', null, '');
+    }
+  }
+  finishUpdate(false, t('upd.timeoutHint'));
 }
 
 /* ---------------------------------------------------------- startup */

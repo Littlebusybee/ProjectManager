@@ -1079,6 +1079,12 @@ async function renderSettings() {
   const isAdmin = state.me.role === 'admin';
   const users = isAdmin ? await api('/api/users') : [];
   const dicts = state.dict;
+  try {
+    state.update = await api('/api/update/status');
+  } catch (e) {
+    state.update = null;
+  }
+  renderUpdateSlot();
 
   $('#content').innerHTML = `
     <div class="cols">
@@ -1167,7 +1173,9 @@ async function renderSettings() {
           <button class="btn sm" data-act="save-settings" style="margin-left:8px">${esc(t('common.save'))}</button>
         </div>
       </div>
-    </div>` : ''}`;
+    </div>` : ''}
+
+    ${updateCardHtml(isAdmin)}`;
 
   $$('input[data-dict-add]').forEach((inp) => {
     inp.onkeydown = async (e) => {
@@ -1186,4 +1194,53 @@ async function renderSettings() {
       } catch (err) { toast(err.message, 'err'); }
     };
   });
+}
+
+/* ---------- settings · system update card ---------- */
+
+function updateResultHtml(u) {
+  const lr = u.last_result;
+  if (!lr || !lr.applied) return '';
+  const color = lr.ok ? 'var(--ok, #15803d)' : 'var(--danger)';
+  return `<div class="list-item" style="border-top:1px solid var(--line);margin-top:12px;padding-top:8px">
+      <span>${esc(t('upd.lastResult'))}</span>
+      <b style="margin-left:auto;color:${color}">${esc(lr.ok ? t('upd.done', lr.version) : t('upd.failed'))}</b>
+    </div>
+    <div class="hint">${esc((lr.at || '') + ' · ' + (lr.message || ''))}</div>`;
+}
+
+function updateCardHtml(isAdmin) {
+  const u = state.update;
+  const head = `<div class="card-hd">${esc(t('upd.card'))}</div>`;
+
+  if (!u) {
+    return `<div class="card">${head}<div class="card-bd">
+      <div class="hint">${esc(t('upd.checkFailed'))}</div></div></div>`;
+  }
+
+  const r = u.latest;
+  const avail = !!u.update_available && !!r;
+  const blocker = r ? updateBlocker(u, r) : '';
+  const statusLine = avail
+    ? `<div class="upd-line">
+         <b style="color:var(--warn)">${esc(t('upd.available', 'v' + r.version))}</b>
+         ${isAdmin ? `<button class="btn primary sm" data-act="update-open">${esc(t('upd.start'))}</button>` : ''}
+       </div>
+       <div class="hint">${esc(t(blocker || 'upd.startHint'))}</div>
+       ${r.notes ? `<div class="upd-notes">${esc(r.notes)}</div>` : ''}`
+    : `<div class="hint" style="margin-top:10px">
+         ${esc(u.error ? t('upd.checkFailed') : (u.checked_at ? t('upd.upToDate') : t('upd.pending')))}</div>`;
+
+  return `<div class="card">${head}
+    <div class="card-bd">
+      <div class="list-item"><span>${esc(t('upd.current'))}</span>
+        <b style="margin-left:auto">v${esc(u.current)}</b></div>
+      ${r ? `<div class="list-item"><span>${esc(t('upd.latest'))}</span>
+        <b style="margin-left:auto">v${esc(r.version)}</b></div>` : ''}
+      <div class="list-item"><span>${esc(t('upd.checkedAt'))}</span>
+        <span class="who" style="margin-left:auto">${esc(fmtWhen(u.checked_at))}</span></div>
+      ${statusLine}
+      ${updateResultHtml(u)}
+    </div>
+  </div>`;
 }

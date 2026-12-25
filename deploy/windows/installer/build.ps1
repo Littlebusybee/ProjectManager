@@ -92,7 +92,15 @@ if (-not $Iscc) { throw 'ISCC.exe (Inno Setup 6) not found. Install Inno Setup o
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
-$ver = (Select-String -Path (Join-Path $here 'ProjectManager.iss') -Pattern '^#define MyAppVersion "([^"]+)"').Matches[0].Groups[1].Value
+$ver = (Select-String -Path (Join-Path $here 'ProjectManager.iss') -Pattern '^\s*#define MyAppVersion "([^"]+)"').Matches[0].Groups[1].Value
+# the pom is the single source of truth for the version: keep the installer in step with the jar
+$pom = Join-Path $root 'pom.xml'
+if (Test-Path -LiteralPath $pom) {
+    $xml = Get-Content -LiteralPath $pom -Raw
+    $m = [regex]::Match($xml, '<artifactId>pmb</artifactId>\s*<version>([^<]+)</version>')
+    if ($m.Success) { $ver = $m.Groups[1].Value }
+}
+Write-Host "==> installer version: $ver"
 
 # The body is ProjectManager.iss; every ProjectManager-<name>.iss next to it is a variant that only
 # overrides MyAppURL and OutputSuffix (typically one per hosting mirror). Variants are discovered, not
@@ -114,7 +122,7 @@ foreach ($p in $plan) {
     $iss = Join-Path $here $p.Iss
     if (-not (Test-Path -LiteralPath $iss)) { throw "installer script not found: $iss" }
     Write-Host "==> compiling $($p.Iss)"
-    & $Iscc $iss
+    & $Iscc "/DMyAppVersion=$ver" $iss
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $($p.Iss)" }
     $expected = Join-Path $dist "ProjectManager-Setup-$ver$($p.Suffix).exe"
     if (-not (Test-Path -LiteralPath $expected)) { throw "expected output missing: $expected" }

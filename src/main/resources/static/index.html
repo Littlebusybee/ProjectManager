@@ -20,6 +20,7 @@
     <label><span data-i18n="auth.username">Username</span><input name="username" placeholder="admin" autocomplete="username" required></label>
     <label><span data-i18n="auth.password">Password</span><input name="password" type="password" placeholder="••••••" autocomplete="current-password" required></label>
     <button class="btn primary block" type="submit" data-i18n="auth.signIn">Sign In</button>
+    <div class="login-note hidden" id="loginNote"></div>
     <div class="login-err" id="loginErr"></div>
   </form>
 </div>
@@ -52,6 +53,7 @@
   <main class="main">
     <header class="topbar">
       <div class="crumb" id="crumb"></div>
+      <div class="top-update" id="updateSlot"></div>
       <div class="top-actions" id="topActions"></div>
     </header>
     <div class="content" id="content"></div>

@@ -28,10 +28,20 @@ public class AuthController {
     private final PasswordService passwords;
     private final LoginGuard guard;
 
+    /** Build version, so a page can tell that a restart brought a new build. */
+    @org.springframework.beans.factory.annotation.Value("${pmb.version:dev}")
+    private String appVersion;
+
     public AuthController(SystemRepo repo, PasswordService passwords, LoginGuard guard) {
         this.repo = repo;
         this.passwords = passwords;
         this.guard = guard;
+    }
+
+    /** Public on purpose: after an update the session is gone, but the page still needs this. */
+    @GetMapping("/version")
+    public Map<String, Object> version() {
+        return Map.of("version", appVersion);
     }
 
     @PostMapping("/login")

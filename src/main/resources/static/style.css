@@ -108,6 +108,17 @@ a { color: var(--brand); text-decoration: none; }
   margin-top: 10px;
 }
 
+.login-note {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(22, 163, 74, .10);
+  border: 1px solid rgba(22, 163, 74, .28);
+  color: #15803d;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 /* ---------------------------------------------------------- layout */
 .app {
   display: flex;
@@ -251,6 +262,67 @@ a { color: var(--brand); text-decoration: none; }
   margin-left: auto;
   display: flex;
   gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Update prompt in the top bar, outside topActions so routing never clears it */
+.top-update { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.top-update + .top-actions { margin-left: 0; }
+
+.btn.update {
+  background: var(--warn-soft);
+  border-color: #fde68a;
+  color: var(--warn);
+  font-weight: 600;
+}
+.btn.update:hover { background: #fef3c7; }
+
+/* Update progress */
+.upd-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  margin: 4px 0 10px;
+}
+.upd-bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--primary);
+  transition: width .3s;
+}
+.upd-bar > i.done { background: #16a34a; }
+.upd-bar > i.bad { background: var(--danger); }
+/* unknown share of the work done: the bar slides instead of pretending to be at 100% */
+.upd-bar > i.indeterminate {
+  width: 38% !important;
+  transition: none;
+  animation: updSlide 1.15s ease-in-out infinite;
+}
+@keyframes updSlide {
+  0%   { transform: translateX(-105%); }
+  100% { transform: translateX(275%); }
+}
+.upd-notes {
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  background: var(--surface-2, #f8fafc);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  max-height: 220px;
+  overflow: auto;
+  margin-top: 6px;
+}
+
+.upd-line {
+  margin-top: 14px;
+  display: flex;
+  gap: 12px;
   align-items: center;
   flex-wrap: wrap;
 }
