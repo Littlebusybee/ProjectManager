@@ -75,13 +75,26 @@ public class ProjectController {
         List<Map<String, Object>> msRows = milestones.list(id);
 
         LocalDate today = Values.today0();
+        // The project's own window anchors the chart; a single mistyped task year must not stretch
+        // the axis to three years and squash every real bar into a couple of pixels
+        List<LocalDate> anchor = new ArrayList<>();
+        addDates(anchor, p.get("start_date"), p.get("end_date"), p.get("act_start"), p.get("act_end"));
+        LocalDate lo = null;
+        LocalDate hi = null;
+        if (!anchor.isEmpty()) {
+            lo = anchor.stream().min(LocalDate::compareTo).orElse(today).minusDays(WindowPad);
+            hi = anchor.stream().max(LocalDate::compareTo).orElse(today).plusDays(WindowPad * 2);
+        }
         List<LocalDate> dates = new ArrayList<>();
-        addDates(dates, p.get("start_date"), p.get("end_date"), p.get("act_start"), p.get("act_end"));
+        int outside = 0;
+        outside += keepInside(dates, lo, hi, p.get("start_date"), p.get("end_date"),
+                p.get("act_start"), p.get("act_end"));
         for (Map<String, Object> t : taskRows) {
-            addDates(dates, t.get("plan_start"), t.get("plan_end"), t.get("act_start"), t.get("done_at"));
+            outside += keepInside(dates, lo, hi, t.get("plan_start"), t.get("plan_end"),
+                    t.get("act_start"), t.get("done_at"));
         }
         for (Map<String, Object> m : msRows) {
-            addDates(dates, m.get("plan_date"), m.get("actual_date"));
+            outside += keepInside(dates, lo, hi, m.get("plan_date"), m.get("actual_date"));
         }
         dates.add(today);
         LocalDate min = dates.stream().min(LocalDate::compareTo).orElse(today.minusDays(7));
@@ -95,6 +108,7 @@ public class ProjectController {
         range.put("to", to.toString());
         range.put("days", Values.daysBetween(from, to) + 1);
         range.put("today", today.toString());
+        range.put("outside", outside);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("project", p);
@@ -114,6 +128,29 @@ public class ProjectController {
         }
     }
 
+    /** Days of slack outside the project window that still count for the timeline. */
+    private static final int WindowPad = 45;
+
+    /**
+     * Adds the dates that fall inside the chart window and reports how many were left out,
+     * so the page can say "N items are scheduled outside the project window".
+     */
+    private int keepInside(List<LocalDate> into, LocalDate lo, LocalDate hi, Object... raw) {
+        int dropped = 0;
+        for (Object o : raw) {
+            LocalDate d = Values.date(o);
+            if (d == null) {
+                continue;
+            }
+            if (lo == null || (!d.isBefore(lo) && !d.isAfter(hi))) {
+                into.add(d);
+            } else {
+                dropped++;
+            }
+        }
+        return dropped;
+    }
+
     @PostMapping
     public Map<String, Object> create(@RequestBody Map<String, Object> body, HttpServletRequest req) {
         String name = Maps.require(body, "name", "Project Name");
@@ -123,6 +160,9 @@ public class ProjectController {
         // The archive flag is owned by the status logic and the archive endpoint only
         v.remove("prev_status");
         v.put("archived", 0);
+        normalizeCode(v);
+        checkCode(Values.str(v.get("code")), 0);
+        requireNonNegative(v);
         checkDates(v);
         long id = repo.insert(v);
         system.log(AuthInterceptor.user(req).username(), "New Project", "project", id, name);
@@ -140,6 +180,9 @@ public class ProjectController {
         // Status and the archive flag cannot drift apart, whichever entry point sets them
         data.remove("archived");
         data.remove("prev_status");
+        boolean wantsRestore = body.containsKey("archived")
+                && Values.i(body.get("archived"), 0) != 1
+                && Values.i(old.get("archived"), 0) == 1;
         if (data.containsKey("status")) {
             String status = Values.str(data.get("status"));
             if ("Archived".equals(status)) {
@@ -151,7 +194,26 @@ public class ProjectController {
                 data.put("archived", 0);
                 data.put("prev_status", "");
             }
+        } else if (body.containsKey("archived")) {
+            // A bare archive flag must still move the status with it, otherwise restoring a project
+            // leaves it reading "Archived" while every list hides it again
+            if (Values.i(body.get("archived"), 0) == 1) {
+                String prev = Values.str(old.get("status"));
+                data.put("archived", 1);
+                data.put("status", "Archived");
+                data.put("prev_status", "Archived".equals(prev) || prev.isEmpty()
+                        ? Values.str(old.get("prev_status")) : prev);
+            } else {
+                data.put("archived", 0);
+                data.put("status", Values.str(old.get("prev_status"), "In Progress"));
+                data.put("prev_status", "");
+            }
         }
+        normalizeCode(data);
+        if (data.containsKey("code")) {
+            checkCode(Values.str(data.get("code")), id);
+        }
+        requireNonNegative(data);
         // A partial patch still has to honour the dates that are already stored
         Map<String, Object> merged = new LinkedHashMap<>(old);
         merged.putAll(data);
@@ -162,13 +224,18 @@ public class ProjectController {
         repo.update(id, data);
         system.log(AuthInterceptor.user(req).username(), "Update Project", "project", id,
                 String.join(",", data.keySet()));
-        return Map.of("ok", true);
+        return Map.of("ok", true, "archived", Values.i(data.getOrDefault("archived", old.get("archived")), 0),
+                "restored", wantsRestore);
     }
 
     @DeleteMapping("/{id}")
     public Map<String, Object> delete(@PathVariable long id, HttpServletRequest req) {
         Map<String, Object> p = require(id);
-        repo.delete(id);
+        // Removing a project also removes its tasks, milestones and BOM rows, so it stays an admin action
+        if (!AuthInterceptor.user(req).isAdmin()) {
+            throw new ApiException("error.admin_only", 403);
+        }
+        repo.deleteCascade(id);
         system.log(AuthInterceptor.user(req).username(), "Delete Project", "project", id, Values.str(p.get("name")));
         return Map.of("ok", true);
     }
@@ -204,6 +271,28 @@ public class ProjectController {
         LocalDate ae = Values.date(m.get("act_end"));
         if (as != null && ae != null && as.isAfter(ae)) {
             throw new ApiException("error.actual_range", 400, ae, as);
+        }
+    }
+
+    /** Codes are typed by hand, so surrounding blanks are dropped instead of being stored. */
+    private void normalizeCode(Map<String, Object> m) {
+        if (m.containsKey("code")) {
+            m.put("code", Values.str(m.get("code")).trim());
+        }
+    }
+
+    private void checkCode(String code, long excludeId) {
+        if (repo.codeTaken(code, excludeId)) {
+            throw new ApiException("error.code_exists", 400, code);
+        }
+    }
+
+    /** Money fields are amounts, never deltas: a negative budget or rate corrupts every total. */
+    private void requireNonNegative(Map<String, Object> m) {
+        for (String f : ProjectRepo.NUMERIC) {
+            if (m.containsKey(f) && Values.dbl(m.get(f), 0) < 0) {
+                throw new ApiException("error.negative_number");
+            }
         }
     }
 

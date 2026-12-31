@@ -531,7 +531,77 @@ table.grid td.num, table.grid th.num {
   font-variant-numeric: tabular-nums;
 }
 
+table.grid th.w-progress { width: 150px; }
+
 table.grid td.money { font-variant-numeric: tabular-nums; }
+
+/* A money column narrower than its number lets the digits spill into the next cell, which then
+   paints over them — a seven-figure price looked cut in half. Money columns keep a floor width
+   and sit right-aligned, so the whole amount is always readable. */
+table.grid th.money, table.grid td.money {
+  text-align: right;
+  min-width: 92px;
+  white-space: nowrap;
+}
+
+/* Dates are one unbreakable token: give them a floor width so 2026-12-27 never wraps mid-value */
+table.grid th.date-cell, table.grid td.date-cell {
+  white-space: nowrap;
+  min-width: 72px;
+}
+
+/* A totals row inside the grid scrolls out of sight with the money column it belongs to, so the
+   sum sits under the grid instead: it stays readable however far the table is scrolled sideways.
+   Label and amount stay side by side at the right end, so the eye does not travel across the row. */
+.table-total {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  background: #fcfdff;
+  font-size: 13px;
+}
+
+.table-total .tt-label { color: var(--ink-2); }
+.table-total .tt-sum { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Wide grids scroll sideways on a laptop; pin the action column so Edit / Delete stay reachable */
+table.grid.has-actions th:last-child,
+table.grid.has-actions td:last-child {
+  position: sticky;
+  right: 0;
+  background: #fff;
+  box-shadow: -8px 0 8px -8px rgba(15, 23, 42, .28);
+}
+table.grid.has-actions thead th:last-child { background: #f8fafc; top: 0; right: 0; z-index: 3; }
+table.grid.has-actions tbody tr:hover td:last-child { background: #fafcff; }
+
+/* Up to a full-HD-and-a-bit laptop the fourteen BOM columns do not fit beside the sidebar, and the
+   money columns were the ones pushed off the right edge. Secondary columns step aside here so the
+   unit price and subtotal stay on screen without scrolling sideways. */
+@media (max-width: 1536px) {
+  table.grid { font-size: 12.5px; }
+  table.grid th { padding: 8px 4px; font-size: 11.5px; }
+  table.grid td { padding: 7px 4px; }
+  /* Secondary columns step aside on a laptop screen so the money columns stay in view */
+  table.grid .opt-narrow { display: none; }
+  /* Long names shrink first; the amounts keep their floor width. */
+  table.grid .pname-cell { max-width: 128px; }
+  table.grid .name-cell { max-width: 150px; }
+  table.grid th.w-progress { width: 116px; }
+  /* Nothing sticks over the remaining columns when the table is wider than the screen */
+  table.grid.has-actions th:last-child,
+  table.grid.has-actions td:last-child { position: static; box-shadow: none; }
+}
+
+/* Five date/progress columns have to stay on a small laptop: dates give up their side padding
+   first so the row still fits without a sideways scroll. */
+@media (max-width: 1200px) {
+  table.grid th.date-cell, table.grid td.date-cell { padding-left: 2px; padding-right: 2px; min-width: 70px; }
+  table.grid .task-cell, table.grid .name-cell { max-width: 140px; }
+}
 
 table.grid td.edit:hover {
   background: var(--brand-soft);
@@ -560,6 +630,12 @@ table.grid tfoot td {
 }
 
 table.grid .name-cell { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+table.grid .spec-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.grid .proj-cell { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.grid .task-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.grid .pname-cell { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Long codes and names give way before the money columns do. */
+table.grid .ell { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.grid .muted { color: var(--ink-3); }
 
 .row-actions { display: flex; gap: 4px; justify-content: flex-end; }
@@ -628,6 +704,33 @@ table.grid .muted { color: var(--ink-3); }
 .chart-row .track { background: #f1f5f9; border-radius: 4px; height: 16px; overflow: hidden; }
 .chart-row .track i { display: block; height: 100%; border-radius: 4px; background: var(--brand); }
 .chart-row .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* phase breakdown: status chips on top, one segmented bar per phase */
+.chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+.chip-row .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--ink-2); }
+.chip-row .chip b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.chart-row.phase-row { grid-template-columns: 118px 1fr 232px; }
+.chart-row.phase-row .val.small {
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chart-row.phase-row .val.small b { color: var(--ink); }
+
+.track.seg { display: flex; }
+.track.seg i { border-radius: 0; }
+.track.seg i.seg-done { background: var(--ok); }
+.track.seg i.seg-doing { background: var(--brand); }
+.track.seg i.seg-todo { background: #cbd5e1; }
+.track.seg i.seg-other { background: var(--warn); }
+
+@media (max-width: 900px) {
+  .chart-row.phase-row { grid-template-columns: 96px 1fr; row-gap: 4px; }
+  .chart-row.phase-row .val.small { grid-column: 1 / -1; text-align: left; }
+}
 
 /* tabs */
 .tabs {
@@ -718,6 +821,10 @@ table.grid .muted { color: var(--ink-3); }
 }
 
 .modal.wide { max-width: 720px; }
+.modal.confirm { max-width: 420px; }
+.modal.confirm .confirm-msg { font-size: 13.5px; line-height: 1.7; color: var(--ink-2); word-break: break-word; }
+.modal.confirm .modal-ft .btn.danger { border-color: var(--danger); color: #fff; background: var(--danger); }
+.modal.confirm .modal-ft .btn.danger:hover { background: #b91c1c; border-color: #b91c1c; }
 
 .modal h3 {
   margin: 0;
@@ -856,6 +963,12 @@ table.grid .muted { color: var(--ink-3); }
   padding: 0 3px; border-radius: 3px; background: rgba(255, 255, 255, .92);
   color: #334155; font-weight: 600; z-index: 2;
 }
+/* percent of a bar too narrow to hold it: sits beside the bar, never over it */
+.gantt-pct {
+  position: absolute; top: 8px; font-size: 9.5px; line-height: 16px; white-space: nowrap;
+  padding: 0 3px; border-radius: 3px; background: rgba(255, 255, 255, .92);
+  color: #334155; font-weight: 600; z-index: 2; pointer-events: none;
+}
 .gantt-bar.done { background: #dcfce7; }
 .gantt-bar.done > i { background: #22c55e; }
 .gantt-bar.doing { background: #dbeafe; }
@@ -886,9 +999,32 @@ table.grid .muted { color: var(--ink-3); }
 @media (max-width: 900px) {
   .gantt-row { grid-template-columns: 150px minmax(280px, 1fr); }
 }
+@media (max-width: 1280px) {
+  .gantt-ms > span { max-width: 78px; font-size: 9.5px; }
+}
 
 @media print {
   .sidebar, .topbar, .toolbar, .tabs, .row-actions, .btn { display: none !important; }
   .content { padding: 0; }
   .card { box-shadow: none; border-color: #ccc; }
+}
+
+/* Narrow screens: the task name gives way first, so the status and progress columns stay in view */
+@media (max-width: 1536px) {
+  table.grid .task-cell { max-width: 150px; }
+  table.grid .bar { min-width: 46px; }
+  table.grid .pname-cell { max-width: 120px; }
+  table.grid th.w-progress { width: 100px; }
+}
+
+/* Compact laptop: the task name gives up a little more, so the two start dates, the two finish
+   dates, the progress column and the row action all stay on screen without a sideways scroll */
+@media (max-width: 1200px) {
+  table.grid .task-cell, table.grid .name-cell { max-width: 118px; }
+}
+
+/* The item code is a lookup key, not reading material: it ellipsises first so the money columns
+   stay inside the grid on a small laptop */
+@media (max-width: 1536px) {
+  table.grid .bom-code { max-width: 88px; }
 }

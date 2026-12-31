@@ -152,6 +152,27 @@ public class BomController {
         return out;
     }
 
+    /** Values already used on other lines, so the add-item form can offer them as suggestions. */
+    @GetMapping("/suggestions")
+    public Map<String, List<String>> suggestions() {
+        return repo.suggestions(30);
+    }
+
+    /** Details of the newest line with this name; empty when the name has never been used. */
+    @GetMapping("/history")
+    public Map<String, Object> history(@RequestParam(defaultValue = "") String name) {
+        Map<String, Object> row = repo.latestByName(name);
+        if (row == null) {
+            return Map.of();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String f : List.of("code", "spec", "category", "brand", "unit", "unit_price", "supplier",
+                "purchase_status", "lead_days")) {
+            out.put(f, row.get(f));
+        }
+        return out;
+    }
+
     @PostMapping
     public Map<String, Object> create(@RequestBody Map<String, Object> body, HttpServletRequest req) {
         long pid = Values.lng(body.get("project_id"));
@@ -165,6 +186,7 @@ public class BomController {
         Map<String, Object> v = defaults();
         v.putAll(Maps.numbers(Maps.pick(body, BomRepo.FIELDS), BomRepo.NUMERIC));
         v.put("name", name);
+        requireNonNegative(v);
         long id = repo.insert(pid, v);
         system.log(AuthInterceptor.user(req).username(), "Add Item", "bom", id, name);
         return Map.of("id", id);
@@ -180,10 +202,30 @@ public class BomController {
         if (data.containsKey("name") && Values.str(data.get("name")).isEmpty()) {
             throw new ApiException("error.item_name_required");
         }
+        requireNonNegative(data);
         repo.update(id, data);
         system.log(AuthInterceptor.user(req).username(), "Update Item", "bom", id,
                 String.join(",", data.keySet()));
         return Map.of("ok", true);
+    }
+
+    /** Quantity and unit price are magnitudes: a negative one silently eats the project total. */
+    private void requireNonNegative(Map<String, Object> m) {
+        for (String f : List.of("qty", "unit_price", "lead_days")) {
+            if (m.containsKey(f) && Values.dbl(m.get(f), 0) < 0) {
+                throw new ApiException("error.negative_number");
+            }
+        }
+    }
+
+    /** A totals row carries a label in the name column and numbers only in the amount column. */
+    private boolean isTotalRow(String name, List<String> row) {
+        if (!(name.equalsIgnoreCase("total") || name.equals("合计") || name.equals("总计")
+                || name.equalsIgnoreCase(I18n.tr("csv.total")))) {
+            return false;
+        }
+        String amount = row.get(row.size() - 1);
+        return !Values.str(amount).isEmpty();
     }
 
     @DeleteMapping("/{id}")
@@ -275,14 +317,27 @@ public class BomController {
                 }
                 continue;
             }
+            // An exported file ends with a blank line and a "Total" line: feeding it back must not
+            // create an item called Total with qty 1 and price 0
+            if (isTotalRow(name, row)) {
+                continue;
+            }
+            double qty = Values.dbl(cell.apply("qty"), 1);
+            double price = Values.dbl(cell.apply("unit_price"), 0);
+            if (qty < 0 || price < 0) {
+                if (errors.size() < 20) {
+                    errors.add("Row " + (r + 1) + ": negative qty or price, skipped");
+                }
+                continue;
+            }
             Map<String, Object> v = defaults();
             v.put("code", cell.apply("code"));
             v.put("spec", cell.apply("spec"));
             v.put("category", Values.str(cell.apply("category"), "Other"));
             v.put("brand", cell.apply("brand"));
-            v.put("qty", Values.dbl(cell.apply("qty"), 1));
+            v.put("qty", qty);
             v.put("unit", Values.str(cell.apply("unit"), "pcs"));
-            v.put("unit_price", Values.dbl(cell.apply("unit_price"), 0));
+            v.put("unit_price", price);
             v.put("supplier", cell.apply("supplier"));
             v.put("purchase_status", Values.str(cell.apply("purchase_status"), "To Quote"));
             v.put("lead_days", Values.i(cell.apply("lead_days"), 0));

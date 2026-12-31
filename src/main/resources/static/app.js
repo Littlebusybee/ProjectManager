@@ -17,6 +17,15 @@ const money = (n) => (Number(n) || 0).toLocaleString(localeName(),
 const int = (n) => (Number(n) || 0).toLocaleString(localeName());
 const pct = (n) => (Number(n) || 0).toFixed(1) + '%';
 
+/* Trailing debounce: keeps typing in a search box from re-rendering the table on every key */
+function debounce(fn, ms) {
+  let timer = null;
+  return function (...args) {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn.apply(this, args), ms);
+  };
+}
+
 const state = {
   me: null,
   dict: {},
@@ -55,9 +64,15 @@ async function api(path, opts = {}) {
   }
   const res = await fetch(path, init);
   if (res.status === 401) {
-    state.me = null;
-    showLogin();
-    throw new ApiErr(t('auth.notSignedIn'));
+    /* A sign-in attempt, the silent session probe and a password change answer for themselves:
+       their own message is more useful than "not signed in", and the form stays where it is. */
+    const selfHandled = ['/api/auth/login', '/api/auth/me', '/api/auth/password']
+      .some((p) => path.indexOf(p) === 0);
+    if (!selfHandled) {
+      state.me = null;
+      showLogin();
+      throw new ApiErr(t('auth.notSignedIn'));
+    }
   }
   const ctype = res.headers.get('Content-Type') || '';
   if (!res.ok) {
@@ -245,27 +260,144 @@ function setHead(crumbHtml, actionsHtml) {
 /* ---------------------------------------------------------- modal */
 
 let modalClosable = true;
+let modalKeyHandler = null;
 
 function closeModal() {
   const mask = $('.modal-mask');
   if (mask) mask.remove();
+  if (modalKeyHandler) {
+    document.removeEventListener('keydown', modalKeyHandler);
+    modalKeyHandler = null;
+  }
+}
+
+/* Styled confirmation for destructive actions; resolves true when confirmed */
+function confirmDlg(message, { title, okText, danger = true } = {}) {
+  return new Promise((resolve) => {
+    closeModal();
+    modalClosable = false;
+    const root = $('#modalRoot');
+    root.innerHTML = `
+      <div class="modal-mask">
+        <div class="modal confirm">
+          <h3>${esc(title || t('common.confirm'))}</h3>
+          <div class="modal-bd"><div class="confirm-msg">${esc(message)}</div></div>
+          <div class="modal-ft">
+            <button type="button" class="btn" data-modal-close>${esc(t('common.cancel'))}</button>
+            <button type="button" class="btn ${danger ? 'danger' : 'primary'}" data-ok>${esc(okText || t('common.delete'))}</button>
+          </div>
+        </div>
+      </div>`;
+    const mask = $('.modal-mask');
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('keydown', onKey);
+      closeModal();
+      modalClosable = true;
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      if (e.key === 'Enter') { e.preventDefault(); done(true); }
+    };
+    document.addEventListener('keydown', onKey);
+    mask.addEventListener('mousedown', (e) => { if (e.target === mask) done(false); });
+    $('[data-modal-close]', mask).onclick = () => done(false);
+    $('[data-ok]', mask).onclick = () => done(true);
+    setTimeout(() => { const b = $('[data-ok]', mask); if (b) b.focus(); }, 40);
+  });
+}
+
+/* One question dialog: the finish date of a task. Resolves the picked day, or null when cancelled. */
+function askDoneDate(value) {
+  return new Promise((resolve) => {
+    closeModal();
+    modalClosable = false;
+    const root = $('#modalRoot');
+    root.innerHTML = `
+      <div class="modal-mask">
+        <div class="modal confirm">
+          <h3>${esc(t('title.finishTask'))}</h3>
+          <div class="modal-bd">
+            <div class="field">
+              <label>${esc(t('field.actDone'))}</label>
+              <input class="input" type="date" id="doneDateInput" value="${esc(value || todayISO())}">
+              <div class="hint">${esc(t('hint.finishDate'))}</div>
+            </div>
+          </div>
+          <div class="modal-ft">
+            <button type="button" class="btn" data-modal-close>${esc(t('common.cancel'))}</button>
+            <button type="button" class="btn primary" data-ok>${esc(t('task.complete'))}</button>
+          </div>
+        </div>
+      </div>`;
+    const mask = $('.modal-mask');
+    if (!mask) { resolve(null); return; }
+    const input = $('#doneDateInput', mask);
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('keydown', onKey);
+      closeModal();
+      modalClosable = true;
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(null); }
+      if (e.key === 'Enter') { e.preventDefault(); done(input.value || todayISO()); }
+    };
+    /* Listen one tick later: the key that opened this dialog must not also confirm it */
+    setTimeout(() => { document.addEventListener('keydown', onKey); }, 0);
+    mask.addEventListener('mousedown', (e) => { if (e.target === mask) done(null); });
+    $('[data-modal-close]', mask).onclick = () => done(null);
+    $('[data-ok]', mask).onclick = () => done(input.value || todayISO());
+    setTimeout(() => { if (input) input.focus(); }, 40);
+  });
+}
+
+/* The finish date is never guessed: the person completing the task says which day it really finished. */
+async function finishTask(id, currentDone) {
+  const date = await askDoneDate(String(currentDone || '').slice(0, 10) || todayISO());
+  if (!date) return false;
+  await api('/api/tasks/' + id, { method: 'PUT', body: { status: 'Done', done_at: date } });
+  return true;
 }
 
 function modal({ title, fields, values = {}, wide, onSubmit, submitText, closable = true, hint }) {
   closeModal();
   modalClosable = closable;
+  const datalists = [];
   const fieldHtml = fields.map((f) => {
     const v = values[f.key] == null ? (f.value == null ? '' : f.value) : values[f.key];
     let ctrl;
     if (f.type === 'select') {
-      const opts = (f.options || dictList(f.dict).map((o) => o.v)).map((o) =>
-        `<option value="${esc(o)}"${String(o) === String(v) ? ' selected' : ''}>${esc(valLabel(o))}</option>`).join('');
+      const opts = (f.options || dictList(f.dict).map((o) => o.v)).map((o) => {
+        /* An option is either a bare value or {value, label} when it is not a dictionary entry */
+        const val = (o && typeof o === 'object') ? o.value : o;
+        const lab = (o && typeof o === 'object' && o.label) ? o.label : valLabel(val);
+        return `<option value="${esc(val)}"${String(val) === String(v) ? ' selected' : ''}>${esc(lab)}</option>`;
+      }).join('');
       ctrl = `<select class="input" name="${f.key}">${f.placeholder ? `<option value="">${esc(f.placeholder)}</option>` : ''}${opts}</select>`;
     } else if (f.type === 'textarea') {
       ctrl = `<textarea class="input" name="${f.key}" rows="${f.rows || 3}" placeholder="${esc(f.placeholder || '')}">${esc(v)}</textarea>`;
     } else {
+      /* Numbers accept cents by default: a bare <input type=number> has step=1 and the browser
+         then rejects 12.34 as an invalid value. Fields that must stay whole say step: '1'. */
+      const stepAttr = f.step ? ` step="${f.step}"` : (f.type === 'number' ? ' step="0.01"' : '');
+      /* Free text that already exists elsewhere gets a native pick list: you can still type a new
+         value, but the ones you saved before are one click away. */
+      let listAttr = '';
+      if (Array.isArray(f.suggest) && f.suggest.length) {
+        const listId = 'sug_' + f.key;
+        listAttr = ` list="${listId}" autocomplete="off"`;
+        datalists.push(`<datalist id="${listId}">${f.suggest
+          .map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>`);
+      }
       ctrl = `<input class="input" type="${f.type || 'text'}" name="${f.key}" value="${esc(v)}"
-        placeholder="${esc(f.placeholder || '')}"${f.step ? ` step="${f.step}"` : ''}>`;
+        placeholder="${esc(f.placeholder || '')}"${stepAttr}${listAttr}>`;
     }
     return `<div class="field ${f.col === 'full' ? 'full' : ''}">
       <label>${esc(f.label)}${f.required ? ' <span style="color:var(--danger)">*</span>' : ''}</label>
@@ -280,6 +412,7 @@ function modal({ title, fields, values = {}, wide, onSubmit, submitText, closabl
         <h3>${esc(title)}</h3>
         <form id="modalForm">
           <div class="modal-bd"><div class="form-grid">${fieldHtml}</div>
+            ${datalists.join('')}
             ${hint ? `<div class="hint" style="margin-top:10px">${esc(hint)}</div>` : ''}
           </div>
           <div class="modal-ft">
@@ -317,6 +450,10 @@ function modal({ title, fields, values = {}, wide, onSubmit, submitText, closabl
   mask.addEventListener('mousedown', (e) => {
     if (e.target === mask && modalClosable) closeModal();
   });
+  modalKeyHandler = (e) => {
+    if (e.key === 'Escape' && modalClosable) { e.preventDefault(); closeModal(); }
+  };
+  document.addEventListener('keydown', modalKeyHandler);
   $$('[data-modal-close]', mask).forEach((b) => b.onclick = closeModal);
   setTimeout(() => {
     const first = form.querySelector('input,select,textarea');
@@ -397,10 +534,14 @@ function newTaskForm(pid) {
       { key: 'done_at', label: t('field.actDone'), type: 'date', hint: t('hint.taskDoneAt') },
       { key: 'est_hours', label: t('field.estHours'), type: 'number', value: 0 },
       { key: 'act_hours', label: t('field.actHours'), type: 'number', value: 0, hint: t('hint.actHours') },
-      { key: 'progress', label: t('field.progress'), type: 'number', value: 0, hint: t('hint.progress') },
+      { key: 'progress', label: t('field.progress'), type: 'number', value: 0, step: '1', hint: t('hint.progress') },
       { key: 'notes', label: t('field.notes'), type: 'textarea', col: 'full' }
     ],
     onSubmit: async (v) => {
+      // Finishing needs the finish date, and 100% is a finish
+      if (!v.done_at && (v.status === 'Done' || Number(v.progress) >= 100)) {
+        throw new Error(t('msg.doneDateNeeded'));
+      }
       await api('/api/tasks', { method: 'POST', body: Object.assign({ project_id: pid }, v) });
       toast(t('msg.taskAdded'), 'ok');
     }
@@ -416,13 +557,14 @@ function newMilestoneForm(pid, m) {
       { key: 'name', label: t('field.msName'), required: true, col: 'full', placeholder: t('ph.msName') },
       { key: 'kind', label: t('field.msKind'), type: 'select', dict: 'milestone_kind', value: 'Other' },
       { key: 'status', label: t('field.msStatus'), type: 'select', dict: 'milestone_status', value: 'Not Started' },
-      { key: 'plan_date', label: t('field.planDate'), type: 'date' },
+      { key: 'plan_date', label: t('field.planDate'), type: 'date', required: true },
       { key: 'actual_date', label: t('field.actualDate'), type: 'date', hint: t('hint.msActual') },
       { key: 'owner', label: t('field.owner') },
       { key: 'notes', label: t('field.notes'), type: 'textarea', col: 'full' }
     ],
     submitText: edit ? t('common.saveChanges') : t('common.create'),
     onSubmit: async (v) => {
+      if (!v.plan_date) throw new Error(t('msg.msDateNeeded'));
       if (edit) {
         await api('/api/milestones/' + m.id, { method: 'PUT', body: v });
         toast(t('msg.msUpdated'), 'ok');
@@ -434,27 +576,76 @@ function newMilestoneForm(pid, m) {
   });
 }
 
-function newBomForm(pid) {
+async function newBomForm(pid) {
+  /* Values already saved on other lines (any project) are offered as pick lists, so a repeated
+     supplier or spec does not have to be retyped. A failed lookup just means no suggestions. */
+  let sug = {};
+  try {
+    sug = await api('/api/bom/suggestions');
+  } catch (e) {
+    sug = {};
+  }
+  const pick = (k) => (Array.isArray(sug[k]) ? sug[k] : []);
   modal({
     title: t('title.newItem'), wide: true,
     fields: [
-      { key: 'name', label: t('field.itemName'), required: true },
-      { key: 'code', label: t('field.itemCode') },
-      { key: 'spec', label: t('field.spec'), col: 'full' },
+      { key: 'name', label: t('field.itemName'), required: true, suggest: pick('name'), hint: t('hint.pickSaved') },
+      { key: 'code', label: t('field.itemCode'), suggest: pick('code') },
+      { key: 'spec', label: t('field.spec'), col: 'full', suggest: pick('spec') },
       { key: 'category', label: t('field.category'), type: 'select', dict: 'bom_category' },
-      { key: 'brand', label: t('field.brand') },
+      { key: 'brand', label: t('field.brand'), suggest: pick('brand') },
       { key: 'qty', label: t('field.qty'), type: 'number', value: 1 },
       { key: 'unit', label: t('field.unit'), type: 'select', dict: 'unit', value: 'pcs' },
       { key: 'unit_price', label: t('field.unitPrice'), type: 'number', value: 0 },
-      { key: 'supplier', label: t('field.supplier') },
+      { key: 'supplier', label: t('field.supplier'), suggest: pick('supplier') },
       { key: 'purchase_status', label: t('field.purchaseStatus'), type: 'select', dict: 'purchase_status', value: 'To Quote' },
-      { key: 'lead_days', label: t('field.leadDays'), type: 'number', value: 0 },
+      { key: 'lead_days', label: t('field.leadDays'), type: 'number', value: 0, step: '1' },
       { key: 'notes', label: t('field.notes'), type: 'textarea', col: 'full' }
     ],
     onSubmit: async (v) => {
       await api('/api/bom', { method: 'POST', body: Object.assign({ project_id: pid }, v) });
       toast(t('msg.itemAdded'), 'ok');
     }
+  });
+
+  /* Picking a name that was used before copies that line's details into the fields still holding
+     their starting value (or nothing), so a repeat purchase is a two-click job, not a full re-type.
+     Anything already typed or chosen by hand is left alone. */
+  const form = $('#modalForm');
+  const nameEl = form && form.elements['name'];
+  if (!nameEl) {
+    return;
+  }
+  const fillable = ['code', 'spec', 'category', 'brand', 'unit', 'unit_price', 'supplier',
+    'purchase_status', 'lead_days'];
+  const initial = {};
+  fillable.forEach((k) => {
+    if (form.elements[k]) {
+      initial[k] = String(form.elements[k].value == null ? '' : form.elements[k].value).trim();
+    }
+  });
+  nameEl.addEventListener('change', async () => {
+    const typed = nameEl.value.trim();
+    if (!typed) {
+      return;
+    }
+    let h = {};
+    try {
+      h = await api('/api/bom/history?name=' + encodeURIComponent(typed));
+    } catch (e) {
+      return;
+    }
+    fillable.forEach((k) => {
+      const el = form.elements[k];
+      if (!el || h[k] == null || String(h[k]) === '') {
+        return;
+      }
+      const cur = String(el.value == null ? '' : el.value).trim();
+      if (cur !== '' && cur !== initial[k]) {
+        return;
+      }
+      el.value = h[k];
+    });
   });
 }
 
@@ -530,7 +721,7 @@ const ACT = {
   },
   'new-task': (el) => newTaskForm(Number(el.dataset.id || (state.project && state.project.id))),
   'del-task': async (el) => {
-    if (!confirm(t('msg.confirmDelTask', el.dataset.name))) return;
+    if (!(await confirmDlg(t('msg.confirmDelTask', el.dataset.name)))) return;
     try {
       await api('/api/tasks/' + el.dataset.id, { method: 'DELETE' });
       toast(t('common.deleted'), 'ok');
@@ -538,10 +729,30 @@ const ACT = {
     } catch (e) { toast(e.message, 'err'); }
   },
   'quick-status': async (el) => {
+    const id = el.dataset.id;
+    const target = el.dataset.status;
+    const row = (state.data.tasks || []).find((x) => String(x.id) === String(id));
     try {
-      await api('/api/tasks/' + el.dataset.id, { method: 'PUT', body: { status: el.dataset.status } });
+      if (target === 'Done') {
+        if (!(await finishTask(id, row && row.done_at))) return;
+      } else {
+        await api('/api/tasks/' + id, { method: 'PUT', body: { status: target } });
+      }
       toast(t('common.statusUpdated'), 'ok');
       reload();
+    } catch (e) { toast(e.message, 'err'); }
+  },
+  'del-project': async (el) => {
+    const p = (state.data.projects || []).find((x) => String(x.id) === String(el.dataset.id)) || state.project;
+    const name = el.dataset.name || (p && p.name) || '';
+    const msg = t('msg.confirmDelProject', name, int(p ? p.task_count : 0),
+      int(p ? p.bom_count : 0), int(p ? p.ms_total : 0));
+    if (!(await confirmDlg(msg, { okText: t('common.delete') }))) return;
+    try {
+      await api('/api/projects/' + el.dataset.id, { method: 'DELETE' });
+      toast(t('common.deleted'), 'ok');
+      state.project = null;
+      location.hash = '#/projects';
     } catch (e) { toast(e.message, 'err'); }
   },
   'move-task': async (el) => {
@@ -563,7 +774,7 @@ const ACT = {
     newMilestoneForm(m.project_id, m);
   },
   'del-milestone': async (el) => {
-    if (!confirm(t('msg.confirmDelMs', el.dataset.name))) return;
+    if (!(await confirmDlg(t('msg.confirmDelMs', el.dataset.name)))) return;
     try {
       await api('/api/milestones/' + el.dataset.id, { method: 'DELETE' });
       toast(t('msg.msDeleted'), 'ok');
@@ -578,7 +789,7 @@ const ACT = {
     } catch (e) { toast(e.message, 'err'); }
   },
   'del-bom': async (el) => {
-    if (!confirm(t('msg.confirmDelItem', el.dataset.name))) return;
+    if (!(await confirmDlg(t('msg.confirmDelItem', el.dataset.name)))) return;
     try {
       await api('/api/bom/' + el.dataset.id, { method: 'DELETE' });
       toast(t('common.deleted'), 'ok');
@@ -625,7 +836,7 @@ const ACT = {
       { key: 'password', label: t('field.initPassword'), type: 'password', required: true },
       {
         key: 'role', label: t('set.colRole'), type: 'select', value: 'editor',
-        options: ['editor', 'viewer', 'admin']
+        options: ['editor', 'viewer', 'admin'].map((r) => ({ value: r, label: t('role.' + r) }))
       }
     ],
     onSubmit: async (v) => {
@@ -639,7 +850,8 @@ const ACT = {
     fields: [
       { key: 'display_name', label: t('field.displayName') },
       {
-        key: 'role', label: t('set.colRole'), type: 'select', options: ['editor', 'viewer', 'admin']
+        key: 'role', label: t('set.colRole'), type: 'select',
+        options: ['editor', 'viewer', 'admin'].map((r) => ({ value: r, label: t('role.' + r) }))
       },
       { key: 'password', label: t('field.resetPassword'), type: 'password', placeholder: t('ph.passwordMin') }
     ],
@@ -649,7 +861,7 @@ const ACT = {
     }
   }),
   'del-user': async (el) => {
-    if (!confirm(t('msg.confirmDelUser', el.dataset.name))) return;
+    if (!(await confirmDlg(t('msg.confirmDelUser', el.dataset.name)))) return;
     try {
       await api('/api/users/' + el.dataset.id, { method: 'DELETE' });
       toast(t('common.deleted'), 'ok');
@@ -657,7 +869,7 @@ const ACT = {
     } catch (e) { toast(e.message, 'err'); }
   },
   'del-dict': async (el) => {
-    if (!confirm(t('msg.confirmDelDict', valLabel(el.dataset.value)))) return;
+    if (!(await confirmDlg(t('msg.confirmDelDict', valLabel(el.dataset.value))))) return;
     try {
       await api('/api/dict?kind=' + encodeURIComponent(el.dataset.kind) +
         '&value=' + encodeURIComponent(el.dataset.value), { method: 'DELETE' });
@@ -691,6 +903,23 @@ document.addEventListener('dblclick', (e) => {
   if (td) beginEdit(td);
 });
 
+/* Cells are edited by double-click; label them so the affordance is not a secret. */
+function markEditableCells() {
+  $$('#content td.edit').forEach((td) => {
+    if (!td.title) td.title = t('common.dblclickEdit');
+  });
+}
+
+/* One scan per frame at most: a re-render fires many mutations, and each scan walks every cell */
+let markQueued = false;
+function queueMarkEditable() {
+  if (markQueued) return;
+  markQueued = true;
+  requestAnimationFrame(() => { markQueued = false; markEditableCells(); });
+}
+
+const editableObserver = new MutationObserver(queueMarkEditable);
+
 function beginEdit(td) {
   if (td.querySelector('input,select')) return;
   const field = td.dataset.field;
@@ -702,8 +931,28 @@ function beginEdit(td) {
 
   const commit = async (value) => {
     if (committed) return;
-    if (String(value) === String(oldVal)) { td.innerHTML = oldDisplay(td, oldVal); return; }
+    if (String(value) === String(oldVal)) {
+      /* A select cell may hold markup beyond plain text (a status badge), so re-render instead */
+      if (td.dataset.type === 'select' || td.dataset.bar === '1') reload();
+      else td.innerHTML = oldDisplay(td, oldVal);
+      return;
+    }
     committed = true;
+    /* Finishing a task asks for the real finish date instead of assuming today */
+    const finishing = scope === 'task' && (
+      (field === 'status' && value === 'Done') || (field === 'progress' && Number(value) >= 100));
+    if (finishing) {
+      const row = (state.data.tasks || []).find((x) => String(x.id) === String(id));
+      try {
+        if (!(await finishTask(id, row && row.done_at))) { restoreCell(td, oldVal); return; }
+        toast(t('common.saved'), 'ok');
+        await reload();
+      } catch (err) {
+        toast(err.message, 'err');
+        restoreCell(td, oldVal);
+      }
+      return;
+    }
     try {
       const body = {};
       body[field] = type === 'number' ? (value === '' ? 0 : Number(value)) : value;
@@ -726,16 +975,30 @@ function beginEdit(td) {
     sel.onblur = () => commit(sel.value);
   } else {
     const inputType = type === 'number' ? 'number' : type === 'date' ? 'date' : 'text';
-    td.innerHTML = `<input type="${inputType}" value="${esc(oldVal)}"${type === 'number' ? ' step="0.01"' : ''}>`;
+    /* A cell can state its own step and range (the progress cell is whole numbers 0-100) */
+    const step = td.dataset.step || (type === 'number' ? '0.01' : '');
+    const range = (td.dataset.min != null ? ` min="${td.dataset.min}"` : '')
+      + (td.dataset.max != null ? ` max="${td.dataset.max}"` : '');
+    td.innerHTML = `<input type="${inputType}" value="${esc(oldVal)}"${step && inputType === 'number' ? ` step="${step}"` : ''}${range}>`;
     const inp = td.querySelector('input');
     inp.focus();
     if (inp.select && inputType !== 'date') inp.select();
     inp.onkeydown = (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); commit(inp.value); }
-      if (ev.key === 'Escape') { committed = true; td.innerHTML = oldDisplay(td, oldVal); }
+      if (ev.key === 'Escape') { committed = true; restoreCell(td, oldVal); }
     };
     inp.onblur = () => commit(inp.value);
   }
+}
+
+/* Put a cell back the way it was drawn: cells that hold a bar or a badge re-render from data,
+   because their display is more than the stored value. */
+function restoreCell(td, oldVal) {
+  if (td.dataset.bar === '1') {
+    reload();
+    return;
+  }
+  td.innerHTML = oldDisplay(td, oldVal);
 }
 
 function oldDisplay(td, v) {
@@ -1045,4 +1308,5 @@ $('#langBtn').onclick = async () => {
 
 window.addEventListener('hashchange', route);
 
+editableObserver.observe(document.body, { childList: true, subtree: true });
 boot();

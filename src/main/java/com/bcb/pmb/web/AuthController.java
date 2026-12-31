@@ -50,7 +50,7 @@ public class AuthController {
         if (guard.blocked(ip)) {
             throw new ApiException("error.too_many_logins", 429);
         }
-        String username = Values.str(body.get("username"));
+        String username = Values.str(body.get("username")).trim();
         String password = body.get("password") == null ? "" : String.valueOf(body.get("password"));
         Map<String, Object> row = repo.findByUsername(username);
         if (row == null || !passwords.matches(password, Values.str(row.get("pwd_hash")))) {
@@ -69,7 +69,7 @@ public class AuthController {
         Map<String, Object> out = new LinkedHashMap<>();
         Map<String, Object> pub = publicUser(new SessionUser(uid, username, Values.str(row.get("display_name")),
                 Values.str(row.get("role"), "viewer"), Values.i(row.get("must_change"), 0) == 1));
-        pub.put("lang", Values.str(row.get("lang"), "en"));
+        pub.put("lang", Values.str(row.get("lang"), ""));
         out.put("user", pub);
         return out;
     }
@@ -98,7 +98,7 @@ public class AuthController {
         } else {
             Map<String, Object> pub = publicUser(u);
             Map<String, Object> row = repo.findById(u.id());
-            pub.put("lang", row == null ? "en" : Values.str(row.get("lang"), "en"));
+            pub.put("lang", row == null ? "" : Values.str(row.get("lang"), ""));
             out.put("user", pub);
         }
         return out;
@@ -124,6 +124,10 @@ public class AuthController {
         Map<String, Object> row = repo.findById(u.id());
         if (row == null || !passwords.matches(oldPwd, Values.str(row.get("pwd_hash")))) {
             throw new ApiException("error.wrong_old_password");
+        }
+        // Re-typing the same secret is almost always a slip and leaves the account as it was
+        if (newPwd.equals(oldPwd)) {
+            throw new ApiException("error.same_password");
         }
         repo.updatePassword(u.id(), passwords.hash(newPwd), false);
         repo.log(u.username(), "Change Password", "user", u.id(), null);

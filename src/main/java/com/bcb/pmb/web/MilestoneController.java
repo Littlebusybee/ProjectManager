@@ -38,9 +38,10 @@ public class MilestoneController {
     }
 
     @GetMapping
-    public Map<String, Object> list(@RequestParam(required = false) Long project_id) {
+    public Map<String, Object> list(@RequestParam(required = false) Long project_id,
+                                    @RequestParam(name = "include_archived", defaultValue = "0") int includeArchived) {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("items", repo.list(project_id));
+        out.put("items", repo.list(project_id, includeArchived == 1));
         if (project_id != null && project_id > 0) {
             out.put("summary", repo.summary(project_id));
         }
@@ -60,6 +61,7 @@ public class MilestoneController {
         Map<String, Object> v = defaults();
         v.putAll(Maps.pick(body, MilestoneRepo.FIELDS));
         v.put("name", name);
+        requirePlanDate(v, Map.of());
         long id = repo.insert(pid, v);
         system.log(AuthInterceptor.user(req).username(), "New Milestone", "milestone", id, name);
         return Map.of("id", id);
@@ -76,6 +78,7 @@ public class MilestoneController {
         if (data.containsKey("name") && Values.str(data.get("name")).isEmpty()) {
             throw new ApiException("error.milestone_name_required");
         }
+        requirePlanDate(data, old);
         // Marking a milestone achieved without an actual date fills in today
         String status = Values.str(data.getOrDefault("status", old.get("status")));
         if ("Achieved".equals(status) && !data.containsKey("actual_date")
@@ -98,6 +101,17 @@ public class MilestoneController {
         system.log(AuthInterceptor.user(req).username(), "Delete Milestone", "milestone", id,
                 Values.str(m.get("name")));
         return Map.of("ok", true);
+    }
+
+    /** A milestone is a point on the timeline, so its planned date is what puts it there. */
+    private void requirePlanDate(Map<String, Object> data, Map<String, Object> old) {
+        String date = data.containsKey("plan_date") ? Values.str(data.get("plan_date")) : Values.str(old.get("plan_date"));
+        if (date.isEmpty()) {
+            throw new ApiException("error.milestone_date_required", 400);
+        }
+        if (!data.containsKey("plan_date")) {
+            data.put("plan_date", date);
+        }
     }
 
     private Map<String, Object> defaults() {

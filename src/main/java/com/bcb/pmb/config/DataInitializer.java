@@ -15,6 +15,10 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -188,6 +192,9 @@ public class DataInitializer implements ApplicationRunner {
     @Value("${pmb.demo:true}")
     private boolean demo;
 
+    @Value("${pmb.data-dir:./data}")
+    private String dataDir;
+
     public DataInitializer(SystemRepo repo, PasswordService passwords, ProjectRepo projects,
                            TaskRepo tasks, BomRepo bom, MilestoneRepo milestones, JdbcTemplate jdbc) {
         this.repo = repo;
@@ -220,15 +227,55 @@ public class DataInitializer implements ApplicationRunner {
             }
         }
 
-        if (repo.countUsers() == 0) {
+        boolean firstRun = repo.countUsers() == 0;
+        if (firstRun) {
             repo.insertUser("admin", "Administrator", passwords.hash("admin123"), "admin", true);
             repo.set("domain_title", "Project & BOM Manager");
             log.warn("Built-in admin created as admin / admin123 — change the password right after signing in");
         }
 
-        if (demo && repo.countProjects() == 0) {
+        applyInstallerPassword();
+
+        // The demo project belongs to the first start of a database only. A database that was already
+        // in use is never seeded again, so deleting every project stays deleted.
+        boolean demoSeeded = repo.getBool("demo_seeded", false);
+        if (!demoSeeded && !firstRun) {
+            repo.set("demo_seeded", "1");
+            demoSeeded = true;
+        }
+        if (demo && !demoSeeded && firstRun) {
             seedDemo();
+            repo.set("demo_seeded", "1");
             log.info("Demo project seeded (disable with PMB_DEMO=false)");
+        }
+    }
+
+    /**
+     * The Windows installer writes the password the user typed to this file before it starts the service;
+     * it is applied to the admin account once and deleted right away. The file can only be created by
+     * administrators of the machine, because the data directory grants write access to them alone.
+     */
+    private void applyInstallerPassword() {
+        Path file = Paths.get(dataDir, "reset-admin-password.txt");
+        if (!Files.exists(file)) {
+            return;
+        }
+        try {
+            String pwd = Files.readString(file, StandardCharsets.UTF_8).trim();
+            Files.deleteIfExists(file);
+            if (pwd.length() < 8) {
+                log.warn("installer password ignored: shorter than 8 characters");
+                return;
+            }
+            Map<String, Object> admin = repo.findByUsername("admin");
+            if (admin == null) {
+                log.warn("installer password ignored: no admin account");
+                return;
+            }
+            repo.updatePassword(((Number) admin.get("id")).longValue(), passwords.hash(pwd), false);
+            log.info("administrator password set by the installer, the account can sign in with it now");
+        } catch (Exception e) {
+            log.warn("installer password could not be applied: {}", e.getMessage());
         }
     }
 
@@ -240,7 +287,7 @@ public class DataInitializer implements ApplicationRunner {
                 "ALTER TABLE projects ADD COLUMN prev_status TEXT DEFAULT ''",
                 "ALTER TABLE tasks ADD COLUMN act_start TEXT",
                 "ALTER TABLE dict ADD COLUMN label_zh TEXT",
-                "ALTER TABLE users ADD COLUMN lang TEXT DEFAULT 'en'"
+                "ALTER TABLE users ADD COLUMN lang TEXT DEFAULT ''"
         };
         for (String sql : stmts) {
             try {

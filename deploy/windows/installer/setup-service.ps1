@@ -71,7 +71,73 @@ foreach ($d in @($DataDir, $LogDir)) {
 & icacls.exe $DataDir /grant '*S-1-5-18:(OI)(CI)F' /grant '*S-1-5-32-544:(OI)(CI)F' /T /Q | Out-Null
 Log "data directory ready: $DataDir"
 
+# ---------- 2b. adopt the database of an earlier setup ----------
+# Releases up to 1.2.5 were installed by script and kept their database in %ProgramData%\pmb\data.
+# When this installation has no database yet, that one is taken over; files are copied, never moved.
+function Import-LegacyData {
+    param([string]$TargetDir, [string[]]$Sources)
+    $targetDb = Join-Path $TargetDir 'prjmngbom.db'
+    if (Test-Path -LiteralPath $targetDb) { return $null }
+    foreach ($src in $Sources) {
+        if (-not $src) { continue }
+        $srcDb = Join-Path $src 'prjmngbom.db'
+        if (-not (Test-Path -LiteralPath $srcDb)) { continue }
+        # A live instance may hold the file; a copy of a database being written to can be inconsistent,
+        # so wait for exclusive access instead of copying blind.
+        $free = $false
+        for ($i = 0; $i -lt 15; $i++) {
+            try {
+                $fs = [IO.File]::Open($srcDb, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+                $fs.Close()
+                $fs.Dispose()
+                $free = $true
+                break
+            } catch {
+                Start-Sleep -Milliseconds 800
+            }
+        }
+        if (-not $free) {
+            Log "earlier data found at $src but still in use; stop that old service and run setup again to keep it" 'Yellow'
+            continue
+        }
+        foreach ($suffix in @('', '-wal', '-shm')) {
+            $from = $srcDb + $suffix
+            if (Test-Path -LiteralPath $from) { Copy-Item -LiteralPath $from -Destination ($targetDb + $suffix) -Force }
+        }
+        Log "existing database taken over from $src" 'Green'
+        return $src
+    }
+    return $null
+}
+
+$LegacyDirs = @(
+    (Join-Path $env:ProgramData 'pmb\data'),
+    (Join-Path $env:ProgramData 'PrjMngBOM\data'),
+    (Join-Path $env:ProgramData 'ProjectManager\pmb\data')
+)
+$Adopted = Import-LegacyData -TargetDir $DataDir -Sources $LegacyDirs
+if ($Adopted) {
+    Log "this install now uses the data that was in $Adopted; the old copy is left untouched" 'Green'
+}
+
 $dbExisted = Test-Path -LiteralPath (Join-Path $DataDir 'prjmngbom.db')
+
+# ---------- 2c. administrator password requested by the setup wizard ----------
+# The password is handed over as a file next to the database; the application applies it once at startup
+# and deletes it, so it also works on an upgrade whose current password nobody knows any more.
+$pwdRequested = ''
+if ($PassFile -and (Test-Path -LiteralPath $PassFile)) {
+    $pwdRequested = (Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8).Trim()
+    Remove-Item -LiteralPath $PassFile -Force -ErrorAction SilentlyContinue
+    if ($pwdRequested.Length -lt 8) {
+        Log 'the supplied password is shorter than 8 characters, it will be ignored' 'Yellow'
+        $pwdRequested = ''
+    } else {
+        $resetFile = Join-Path $DataDir 'reset-admin-password.txt'
+        [IO.File]::WriteAllText($resetFile, $pwdRequested, (New-Object Text.UTF8Encoding($false)))
+        Log 'administrator password handed to the application, it is applied when the service starts'
+    }
+}
 
 # ---------- 3. scheduled task ----------
 $appLog = Join-Path $LogDir 'pmb.log'
@@ -120,52 +186,31 @@ Log 'web interface is up' 'Green'
 # ---------- 5. administrator password ----------
 $pwdState = 'kept'
 $pwdNote = ''
-if ($dbExisted) {
+$resetFile = Join-Path $DataDir 'reset-admin-password.txt'
+if ($pwdRequested) {
+    # The application deletes the file once it has applied the password; if it is still there, it did not.
+    $applied = $false
+    for ($i = 0; $i -lt 10; $i++) {
+        if (-not (Test-Path -LiteralPath $resetFile)) { $applied = $true; break }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($applied) {
+        $pwdState = 'set'
+        $pwdNote = if ($dbExisted) { 'The administrator password was changed.' } else { 'Administrator password applied.' }
+        Log 'administrator password applied' 'Green'
+    } else {
+        $pwdState = 'failed'
+        $pwdNote = 'The new password could not be applied automatically; sign in with the current password and change it in Settings.'
+        Log "the application did not pick up $resetFile" 'Yellow'
+    }
+} elseif ($dbExisted) {
     $pwdState = 'kept'
     $pwdNote = 'Existing data found: the current password was kept.'
     Log 'existing database detected, password left unchanged' 'Yellow'
-    if ($PassFile -and (Test-Path -LiteralPath $PassFile)) { Remove-Item -LiteralPath $PassFile -Force -ErrorAction SilentlyContinue }
-}
-elseif ($PassFile -and (Test-Path -LiteralPath $PassFile)) {
-    $raw = Get-Content -LiteralPath $PassFile -Raw -Encoding UTF8
-    $newPwd = $raw.Trim()
-    Remove-Item -LiteralPath $PassFile -Force -ErrorAction SilentlyContinue
-    if ($newPwd.Length -ge 8) {
-        try {
-            $session = $null
-            $login = Invoke-WebRequest "http://127.0.0.1:$Port/api/auth/login" -Method Post `
-                -ContentType 'application/json; charset=utf-8' `
-                -Body ([Text.Encoding]::UTF8.GetBytes((@{ username = 'admin'; password = 'admin123' } | ConvertTo-Json -Compress))) `
-                -SessionVariable session -UseBasicParsing -TimeoutSec 20
-            if ($login.StatusCode -eq 200) {
-                $body = @{ old_password = 'admin123'; new_password = $newPwd } | ConvertTo-Json -Compress
-                $r = Invoke-WebRequest "http://127.0.0.1:$Port/api/auth/password" -Method Post `
-                    -ContentType 'application/json; charset=utf-8' `
-                    -Body ([Text.Encoding]::UTF8.GetBytes($body)) -WebSession $session -UseBasicParsing -TimeoutSec 20
-                if ($r.StatusCode -eq 200) {
-                    $pwdState = 'set'
-                    $pwdNote = 'Administrator password applied.'
-                    Log 'administrator password applied' 'Green'
-                }
-            }
-        } catch {
-            $code = ''
-            try { $code = [int]$_.Exception.Response.StatusCode } catch { }
-            if ($code -eq 401) {
-                $pwdState = 'kept'
-                $pwdNote = 'The default password was already changed earlier; the existing password was kept.'
-                Log 'default password is no longer valid, existing password kept' 'Yellow'
-            } else {
-                $pwdState = 'failed'
-                $pwdNote = "Password could not be set automatically ($($_.Exception.Message)). Sign in with admin / admin123 and change it."
-                Log "password step failed: $($_.Exception.Message)" 'Yellow'
-            }
-        }
-    } else {
-        $pwdState = 'failed'
-        $pwdNote = 'The supplied password is shorter than 8 characters; sign in with admin / admin123 and change it.'
-        Log 'password too short, skipped' 'Yellow'
-    }
+} else {
+    $pwdState = 'kept'
+    $pwdNote = 'No password was supplied: sign in with admin / admin123 and change it right away.'
+    Log 'no password supplied by the setup wizard' 'Yellow'
 }
 
 # ---------- 6. firewall ----------

@@ -26,11 +26,24 @@ public class MilestoneRepo {
         this.jdbc = jdbc;
     }
 
+    /** A project's own milestones are always readable, archived or not. */
     public List<Map<String, Object>> list(Long projectId) {
-        if (projectId == null || projectId <= 0) {
+        return list(projectId, true);
+    }
+
+    /**
+     * Global list: an archived project takes its milestones with it, exactly like its tasks and BOM rows.
+     * Passing a project id means the caller is already inside that project, so nothing is filtered.
+     */
+    public List<Map<String, Object>> list(Long projectId, boolean includeArchived) {
+        if (projectId != null && projectId > 0) {
+            return jdbc.queryForList("SELECT * FROM milestones WHERE project_id = ?" + ORDER, projectId);
+        }
+        if (includeArchived) {
             return jdbc.queryForList("SELECT * FROM milestones" + ORDER);
         }
-        return jdbc.queryForList("SELECT * FROM milestones WHERE project_id = ?" + ORDER, projectId);
+        return jdbc.queryForList("SELECT m.* FROM milestones m "
+                + "JOIN projects p ON p.id = m.project_id AND p.archived = 0" + ORDER);
     }
 
     public Map<String, Object> get(long id) {

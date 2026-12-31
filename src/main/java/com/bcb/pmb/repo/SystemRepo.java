@@ -144,7 +144,8 @@ public class SystemRepo {
 
     public void setUserLang(long id, String lang) {
         if (id > 0) {
-            jdbc.update("UPDATE users SET lang = ? WHERE id = ?", "zh".equalsIgnoreCase(lang) ? "zh" : "en", id);
+            String v = "zh".equalsIgnoreCase(lang) ? "zh" : ("en".equalsIgnoreCase(lang) ? "en" : "");
+            jdbc.update("UPDATE users SET lang = ? WHERE id = ?", v, id);
         }
     }
 

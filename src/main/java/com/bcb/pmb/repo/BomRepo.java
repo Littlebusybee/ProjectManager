@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -74,6 +75,59 @@ public class BomRepo {
     public Map<String, Object> get(long id) {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM bom_items WHERE id = ?", id);
         return rows.isEmpty() ? null : withAmount(rows.get(0));
+    }
+
+    /** Newest line that used this name, so re-adding a known part can copy its other details. */
+    public Map<String, Object> latestByName(String name) {
+        String v = name == null ? "" : name.trim();
+        if (v.isEmpty()) {
+            return null;
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT * FROM bom_items WHERE LOWER(TRIM(name)) = LOWER(?) ORDER BY id DESC LIMIT 1", v);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /**
+     * Text values already used on any line, newest first, so the add-item form can offer them
+     * instead of making people retype the same supplier or spec. Whole words only: a value that
+     * differs in case or spacing is collapsed to the first (newest) spelling seen.
+     */
+    public Map<String, List<String>> suggestions(int perField) {
+        List<String> fields = List.of("name", "code", "spec", "brand", "supplier");
+        Map<String, LinkedHashSet<String>> picked = new LinkedHashMap<>();
+        for (String f : fields) {
+            picked.put(f, new LinkedHashSet<>());
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT name, code, spec, brand, supplier FROM bom_items ORDER BY id DESC LIMIT 800");
+        for (Map<String, Object> r : rows) {
+            for (String f : fields) {
+                LinkedHashSet<String> bucket = picked.get(f);
+                if (bucket.size() >= perField) {
+                    continue;
+                }
+                String v = Values.str(r.get(f)).trim();
+                if (v.isEmpty()) {
+                    continue;
+                }
+                boolean dup = false;
+                for (String seen : bucket) {
+                    if (seen.equalsIgnoreCase(v)) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) {
+                    bucket.add(v);
+                }
+            }
+        }
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (String f : fields) {
+            out.put(f, new ArrayList<>(picked.get(f)));
+        }
+        return out;
     }
 
     public Map<String, Object> withAmount(Map<String, Object> r) {

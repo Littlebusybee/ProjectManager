@@ -13,7 +13,7 @@
 
     <groupId>com.bcb</groupId>
     <artifactId>pmb</artifactId>
-    <version>1.2.6</version>
+    <version>1.2.7</version>
     <name>ProjectManager</name>
     <description>Self-hosted project management with task scheduling, Gantt planning, milestones and BOM cost accounting</description>
 

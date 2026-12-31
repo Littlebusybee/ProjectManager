@@ -94,6 +94,17 @@ public class ProjectRepo {
         return n != null && n > 0;
     }
 
+    /** Codes identify a project on every list and chart, so two live projects may not share one. */
+    public boolean codeTaken(String code, long excludeId) {
+        if (code == null || code.trim().isEmpty()) {
+            return false;
+        }
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM projects WHERE LOWER(TRIM(code)) = LOWER(?) AND id <> ?",
+                Integer.class, code.trim(), excludeId);
+        return n != null && n > 0;
+    }
+
     public long insert(Map<String, Object> values) {
         StringBuilder cols = new StringBuilder();
         StringBuilder marks = new StringBuilder();
@@ -136,6 +147,17 @@ public class ProjectRepo {
     }
 
     public void delete(long id) {
+        jdbc.update("DELETE FROM projects WHERE id = ?", id);
+    }
+
+    /**
+     * Removing a project removes everything that belongs to it. The child rows are deleted first, so the
+     * result is the same whether or not the database enforces the foreign keys.
+     */
+    public void deleteCascade(long id) {
+        jdbc.update("DELETE FROM bom_items WHERE project_id = ?", id);
+        jdbc.update("DELETE FROM tasks WHERE project_id = ?", id);
+        jdbc.update("DELETE FROM milestones WHERE project_id = ?", id);
         jdbc.update("DELETE FROM projects WHERE id = ?", id);
     }
 
@@ -261,6 +283,16 @@ public class ProjectRepo {
                         + "GROUP BY COALESCE(NULLIF(supplier, ''), 'Unspecified') ORDER BY amount DESC LIMIT 8", pid));
         out.put("task_by_status", jdbc.queryForList(
                 "SELECT status, COUNT(*) AS cnt FROM tasks WHERE project_id = ? GROUP BY status", pid));
+        // Phase breakdown: how many tasks each phase holds and how far along they are
+        out.put("task_by_phase", jdbc.queryForList(
+                "SELECT COALESCE(phase, '') AS phase, COUNT(*) AS cnt, "
+                        + "SUM(CASE WHEN status = 'Done' THEN 1 ELSE 0 END) AS done, "
+                        + "SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) AS doing, "
+                        + "SUM(CASE WHEN status = 'To Do' THEN 1 ELSE 0 END) AS todo, "
+                        + "SUM(CASE WHEN status = 'Blocked' THEN 1 ELSE 0 END) AS blocked, "
+                        + "SUM(COALESCE(est_hours, 0)) AS est_hours, "
+                        + "SUM(COALESCE(act_hours, 0)) AS act_hours "
+                        + "FROM tasks WHERE project_id = ? GROUP BY COALESCE(phase, '')", pid));
         return out;
     }
 

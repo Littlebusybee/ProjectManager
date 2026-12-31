@@ -22,6 +22,7 @@ const I18N = {
     'nav.stats': 'Cost Analysis',
     'nav.settings': 'Settings',
 
+
     /* ---------- auth ---------- */
     'auth.username': 'Username',
     'auth.password': 'Password',
@@ -69,6 +70,8 @@ const I18N = {
 
     /* ---------- common ---------- */
     'common.save': 'Save',
+    'common.dblclickEdit': 'Double-click to edit',
+    'common.confirm': 'Please confirm',
     'common.cancel': 'Cancel',
     'common.close': 'Close',
     'common.edit': 'Edit',
@@ -77,6 +80,7 @@ const I18N = {
     'common.saveChanges': 'Save Changes',
     'common.total': 'Total',
     'common.items': '{0} items',
+    'common.itemsOne': '{0} item',
     'common.rows': '{0} rows',
     'common.day': 'd',
     'common.days': '{0} d',
@@ -101,6 +105,7 @@ const I18N = {
     'dash.milestonesLate': ' · {0} overdue',
     'dash.materialCost': 'Material Cost',
     'dash.bomRows': '{0} BOM rows',
+    'dash.bomRowsOne': '{0} BOM row',
     'dash.totalCost': 'Total Cost (material + labor)',
     'dash.budgetUsed': 'Budget used {0}',
     'dash.materialBreakdown': 'Material Cost Breakdown',
@@ -138,12 +143,14 @@ const I18N = {
     'proj.colUsage': 'Budget Used',
     'proj.colOverdue': 'Overdue',
     'proj.count': '{0} projects',
+    'proj.countOne': '{0} project',
     'proj.archived': 'Archived',
     'proj.restore': 'Restore',
     'proj.archive': 'Archive',
     'proj.empty': 'No matching projects',
     'proj.emptyHint': 'Adjust the filters or create a project',
     'proj.overdueItems': '{0} items',
+    'proj.overdueItemsOne': '{0} item',
 
     /* ---------- project detail ---------- */
     'pd.tabOverview': 'Overview',
@@ -162,19 +169,21 @@ const I18N = {
     'pd.notStarted': 'Not started',
     'pd.inProgress': 'In Progress',
     'pd.progress': 'Progress',
-    'pd.progressHint': '(weighted by hours, tasks done {0}/{1})',
+    'pd.progressHint': ' (weighted by hours, tasks done {0}/{1})',
     'pd.milestones': 'Milestones',
     'pd.laborCost': 'Labor Cost',
-    'pd.laborFormula': '{0} h × {1}',
+    'pd.laborFormula': '{0} h × {1}/h',
     'pd.budget': 'Budget ${0}',
     'pd.budgetUsed': 'Budget Used',
     'pd.overBudget': 'Over budget',
     'pd.remaining': 'Remaining ${0}',
-    'pd.quoteMargin': 'Quote / Margin',
+    'pd.quoteMargin': 'Margin (quote - cost)',
     'pd.quote': 'Quote ${0}',
     'pd.breakdown': 'Material Cost Breakdown',
     'pd.purchaseStatus': 'Purchase Status',
     'pd.taskBreakdown': 'Task Breakdown',
+    'pd.taskByPhase': 'Task Breakdown by Phase',
+    'pd.noPhase': 'No phase',
     'pd.emptyItems': 'No items yet',
     'pd.emptyItemsHint': 'Click "+ Item" at the top right, or import a CSV',
     'pd.emptyPurchase': 'No purchase status',
@@ -201,11 +210,13 @@ const I18N = {
     'task.colActDays': 'Actual Days',
     'task.colEst': 'Est h',
     'task.colAct': 'Act h',
-    'task.colProgress': 'Progress',
+    'task.colProgress': 'Completed',
+    'task.progressTip': 'Double-click to set how far this task is (0-100); 100 asks for the finish date',
     'task.colNotes': 'Notes',
     'task.searchPh': 'Search task / owner / phase',
     'task.allStatuses': 'All statuses',
     'task.count': '{0} items',
+    'task.countOne': '{0} item',
     'task.empty': 'No tasks yet',
     'task.emptyHint': 'Click "+ Task" at the top right to add one',
     'task.emptyFiltered': 'No matching tasks',
@@ -237,6 +248,7 @@ const I18N = {
     'plan.notOverdue': 'Not overdue',
     'plan.milestones': 'Milestones',
     'plan.msOverdue': '{0} milestones overdue',
+    'plan.msOverdueOne': '{0} milestone overdue',
     'plan.msOnSchedule': 'All milestones on schedule',
     'plan.taskCompletion': 'Task Completion',
     'plan.byCount': '{0}% by count, {1}% by hours',
@@ -259,6 +271,7 @@ const I18N = {
     'plan.today': 'Today {0}',
     'plan.unscheduled': 'Unscheduled',
     'plan.range': '{0} ~ {1} ({2} d)',
+  'plan.outside': '{0} item(s) are dated outside the project window and are not drawn on the chart.',
     'plan.msBadge': 'Milestones',
     'plan.tipMs': '{0} · {1} · plan {2}{3} · {4}',
     'plan.actualSuffix': ' · actual {0}',
@@ -267,6 +280,7 @@ const I18N = {
     'plan.actualFinishSuffix': ' · actual finish {0}',
     'plan.lateSuffix': ' · finished {0} d late',
     'plan.groupItems': '· {0} items',
+    'plan.groupItemsOne': '· {0} item',
 
     /* ---------- BOM ---------- */
     'bom.title': 'BOM Items',
@@ -303,6 +317,7 @@ const I18N = {
     'bom.emptyHint': 'Click "+ Item" to add one by one, or import a CSV',
     'bom.emptyFiltered': 'No matching items',
     'bom.count': '{0} rows',
+    'bom.countOne': '{0} row',
     'bom.includeArchived': 'Include archived projects',
 
     /* ---------- cost analysis ---------- */
@@ -423,9 +438,9 @@ const I18N = {
     'field.planEnd': 'Plan End',
     'field.actStart': 'Actual Start',
     'field.actEnd': 'Actual Finish',
-    'field.budget': 'Budget (CNY)',
-    'field.laborRate': 'Labor Rate (CNY/h)',
-    'field.quotePrice': 'Quote Price (CNY)',
+    'field.budget': 'Budget',
+    'field.laborRate': 'Labor Rate (per hour)',
+    'field.quotePrice': 'Quote Price',
     'field.description': 'Description',
     'field.taskName': 'Task Name',
     'field.phase': 'Phase',
@@ -446,7 +461,7 @@ const I18N = {
     'field.brand': 'Brand',
     'field.qty': 'Qty',
     'field.unit': 'Unit',
-    'field.unitPrice': 'Unit Price (CNY, incl. tax)',
+    'field.unitPrice': 'Unit Price (incl. tax)',
     'field.supplier': 'Supplier',
     'field.purchaseStatus': 'Purchase Status',
     'field.leadDays': 'Lead Time (days)',
@@ -465,9 +480,10 @@ const I18N = {
     'hint.actEndCounts': 'Required to count as finished; used to compute the delay',
     'hint.laborRate': 'Labor cost = actual hours × rate',
     'hint.taskActStart': 'Leave empty to auto-fill today when the status becomes "In Progress"',
-    'hint.taskDoneAt': 'Leave empty to auto-fill today when the status becomes "Done"; enter it directly when backfilling old tasks',
+    'hint.taskDoneAt': 'Required to mark the task finished; asks you for the date, usually today',
     'hint.actHours': 'Enter summed man-hours; 24h per person-day is the ceiling, only parallel work exceeds it',
     'hint.progress': '0-100; set to 100 automatically when the status becomes "Done"',
+    'hint.pickSaved': 'Type a new value, or pick one you used before from the list',
     'hint.msActual': 'Auto-filled with today when the status becomes "Achieved"',
     'hint.roles': 'Roles: admin (full access) / editor (can edit) / viewer (read-only)',
 
@@ -509,6 +525,11 @@ const I18N = {
     'msg.confirmDelItem': 'Delete item "{0}"?',
     'msg.confirmDelUser': 'Delete user "{0}"?',
     'msg.confirmDelDict': 'Delete dictionary option "{0}"? Records already using this value are unaffected.',
+    'msg.confirmDelProject': 'Permanently delete project "{0}" with its {1} task(s), {2} BOM row(s) and {3} milestone(s)? This cannot be undone.',
+    'msg.doneDateNeeded': '100% means the task is finished: fill in the actual finish date first.',
+    'msg.msDateNeeded': 'A milestone needs its planned date, which is what places it on the timeline.',
+    'title.finishTask': 'Finish task',
+    'hint.finishDate': 'The actual finish date drives the actual duration and the lateness of this task.',
 
     /* ---------- unit hints (stored keys stay English) ---------- */
     'unit.pcs': 'pcs',
@@ -530,6 +551,7 @@ const I18N = {
     'nav.bom': '物料总表',
     'nav.stats': '成本分析',
     'nav.settings': '系统设置',
+
 
     /* ---------- 登录 ---------- */
     'auth.username': '账号',
@@ -578,6 +600,8 @@ const I18N = {
 
     /* ---------- 通用 ---------- */
     'common.save': '保存',
+    'common.dblclickEdit': '双击编辑',
+    'common.confirm': '请确认',
     'common.cancel': '取消',
     'common.close': '关闭',
     'common.edit': '编辑',
@@ -586,6 +610,7 @@ const I18N = {
     'common.saveChanges': '保存修改',
     'common.total': '合计',
     'common.items': '{0} 项',
+    'common.itemsOne': '{0} 项',
     'common.rows': '{0} 行',
     'common.day': '天',
     'common.days': '{0} 天',
@@ -647,12 +672,14 @@ const I18N = {
     'proj.colUsage': '预算占用',
     'proj.colOverdue': '逾期',
     'proj.count': '共 {0} 个项目',
+    'proj.countOne': '共 {0} 个项目',
     'proj.archived': '已归档',
     'proj.restore': '恢复',
     'proj.archive': '归档',
     'proj.empty': '没有匹配的项目',
     'proj.emptyHint': '调整筛选条件或新建项目',
     'proj.overdueItems': '{0} 项',
+    'proj.overdueItemsOne': '{0} 项',
 
     /* ---------- 项目详情 ---------- */
     'pd.tabOverview': '概览',
@@ -674,16 +701,18 @@ const I18N = {
     'pd.progressHint': '（按工时加权，任务完成 {0}/{1}）',
     'pd.milestones': '时间节点',
     'pd.laborCost': '人工成本',
-    'pd.laborFormula': '{0} 小时 × {1}',
+    'pd.laborFormula': '{0} 小时 × {1}/小时',
     'pd.budget': '预算 ¥{0}',
     'pd.budgetUsed': '预算占用',
     'pd.overBudget': '已超预算',
     'pd.remaining': '剩余 ¥{0}',
-    'pd.quoteMargin': '对外报价 / 毛利',
+    'pd.quoteMargin': '毛利（报价 - 成本）',
     'pd.quote': '报价 ¥{0}',
     'pd.breakdown': '物料成本构成',
     'pd.purchaseStatus': '采购状态分布',
     'pd.taskBreakdown': '任务分布',
+    'pd.taskByPhase': '任务分布（按阶段）',
+    'pd.noPhase': '未分阶段',
     'pd.emptyItems': '还没有物料',
     'pd.emptyItemsHint': '点右上角「+ 物料」录入，或导入 CSV',
     'pd.emptyPurchase': '暂无采购状态',
@@ -710,11 +739,13 @@ const I18N = {
     'task.colActDays': '实际工期',
     'task.colEst': '预估h',
     'task.colAct': '实际h',
-    'task.colProgress': '进度',
+    'task.colProgress': '当前完成',
+    'task.progressTip': '双击填这个任务现在做到几成（0–100），填 100 会问完成日期',
     'task.colNotes': '备注',
     'task.searchPh': '搜索任务 / 负责人 / 阶段',
     'task.allStatuses': '全部状态',
     'task.count': '共 {0} 项',
+    'task.countOne': '共 {0} 项',
     'task.empty': '还没有任务',
     'task.emptyHint': '点右上角「+ 任务」添加',
     'task.emptyFiltered': '没有匹配的任务',
@@ -746,6 +777,7 @@ const I18N = {
     'plan.notOverdue': '未超期',
     'plan.milestones': '时间节点',
     'plan.msOverdue': '逾期 {0} 个节点',
+    'plan.msOverdueOne': '逾期 {0} 个节点',
     'plan.msOnSchedule': '节点都在计划内',
     'plan.taskCompletion': '任务完成度',
     'plan.byCount': '按条数平均 {0}%，按工时 {1}%',
@@ -768,6 +800,7 @@ const I18N = {
     'plan.today': '今天 {0}',
     'plan.unscheduled': '未排期',
     'plan.range': '{0} ~ {1}（{2} 天）',
+  'plan.outside': '有 {0} 项的计划日期在项目周期之外，未画进图中。',
     'plan.msBadge': '时间节点',
     'plan.tipMs': '{0} · {1} · 计划 {2}{3} · {4}',
     'plan.actualSuffix': ' · 实际 {0}',
@@ -776,6 +809,7 @@ const I18N = {
     'plan.actualFinishSuffix': ' · 实际完成 {0}',
     'plan.lateSuffix': ' · 超期 {0} 天完成',
     'plan.groupItems': '· {0} 项',
+    'plan.groupItemsOne': '· {0} 项',
 
     /* ---------- 物料 ---------- */
     'bom.title': '物料总表',
@@ -812,6 +846,7 @@ const I18N = {
     'bom.emptyHint': '点「+ 物料」逐条录入，或导入 CSV 批量添加',
     'bom.emptyFiltered': '没有匹配的物料',
     'bom.count': '共 {0} 行',
+    'bom.countOne': '共 {0} 行',
     'bom.includeArchived': '包含已归档项目',
 
     /* ---------- 成本分析 ---------- */
@@ -933,8 +968,8 @@ const I18N = {
     'field.actStart': '实际开始',
     'field.actEnd': '实际完工',
     'field.budget': '预算（元）',
-    'field.laborRate': '人工单价（元/小时）',
-    'field.quotePrice': '对外报价（元）',
+    'field.laborRate': '人工单价（每小时）',
+    'field.quotePrice': '对外报价',
     'field.description': '项目说明',
     'field.taskName': '任务名称',
     'field.phase': '阶段',
@@ -974,9 +1009,10 @@ const I18N = {
     'hint.actEndCounts': '填了才算真正结束，会用来算延期天数',
     'hint.laborRate': '用于人工成本 = 实际工时 × 单价',
     'hint.taskActStart': '留空则状态改为「进行中」时自动填今天',
-    'hint.taskDoneAt': '留空则状态改为「已完成」时自动填今天；补录历史任务请直接填',
+    'hint.taskDoneAt': '标记任务完成时必须填，系统会先问你日期，默认今天',
     'hint.actHours': '按人时合计填写；1 天单人上限 24h，多人并行才会超过',
-    'hint.progress': '0~100；状态改为「已完成」会自动置 100',
+    'hint.progress': '0~100；填 100 会自动把状态改成「已完成」并问你要完成日期',
+    'hint.pickSaved': '可直接输入新内容，也可从列表里选以前保存过的值',
     'hint.msActual': '状态改为「已达成」时会自动填今天',
     'hint.roles': '角色说明：admin 管理员 / editor 可编辑 / viewer 只读',
 
@@ -1018,6 +1054,11 @@ const I18N = {
     'msg.confirmDelItem': '确认删除物料「{0}」？',
     'msg.confirmDelUser': '确认删除用户「{0}」？',
     'msg.confirmDelDict': '删除字典项「{0}」？已使用该值的记录不受影响。',
+    'msg.confirmDelProject': '确认彻底删除项目「{0}」以及它的 {1} 个任务、{2} 条物料、{3} 个时间节点？此操作不可撤销。',
+    'msg.doneDateNeeded': '进度 100% 表示任务已完成，请先填写实际完成日期。',
+    'msg.msDateNeeded': '时间节点需要填写计划日期，它决定了节点在甘特图上的位置。',
+    'title.finishTask': '完成任务',
+    'hint.finishDate': '实际完成日期决定这条任务的实际工期和超期天数。',
 
     /* ---------- 单位 ---------- */
     'unit.pcs': '个',
@@ -1108,6 +1149,12 @@ function langOf(v) {
   return v === 'zh' ? 'zh' : 'en';
 }
 
+/** Counts read wrong in English at 1: tCount('task.count', n) uses the ...One key when n is 1. */
+function tCount(base, n) {
+  /* Callers sometimes pass an already formatted count, so compare as numbers */
+  return t(Number(n) === 1 ? base + 'One' : base, n);
+}
+
 /** Current locale for number formatting. */
 function localeName() {
   return isZh() ? 'zh-CN' : 'en-US';
@@ -1135,9 +1182,16 @@ function setLanguage(next) {
   applyStaticText();
 }
 
-/* Restore the last choice before the first paint (this script sits at the end of <body>). */
+/* Restore the last choice before the first paint (this script sits at the end of <body>).
+   A browser that never chose follows its own language, so a Chinese system opens in Chinese
+   instead of showing an English sign-in form to someone who does not read it. */
 try {
   const saved = localStorage.getItem(LANG_KEY);
-  if (saved) LANG = langOf(saved);
+  if (saved) {
+    LANG = langOf(saved);
+  } else {
+    const nav = (navigator.language || '').toLowerCase();
+    LANG = nav.indexOf('zh') === 0 ? 'zh' : 'en';
+  }
 } catch (e) { /* private mode */ }
 applyStaticText();

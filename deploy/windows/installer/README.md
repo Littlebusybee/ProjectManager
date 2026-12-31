@@ -2,6 +2,8 @@
 
 One setup program does everything: it bundles a Java runtime, registers a boot-time background service and lets the wizard set the administrator password. The target machine **needs no Java installed and no command line**.
 
+**This is the server side.** The program runs as a background service on this computer; you and the people on your network open it in a browser, and nothing has to be installed on their machines.
+
 Setup file name: `ProjectManager-Setup-<version>.exe` (for example `ProjectManager-Setup-1.2.6.exe`). It is published as a **Release** asset, never committed to git.
 
 ## 0. One installer body, optional variants
@@ -22,7 +24,9 @@ Every build — body or variant — shares **the same AppId, service name (`Proj
 3. The setup then unpacks the program, registers the scheduled task, starts the service, applies the password and opens the firewall port, in about 30 seconds.
 4. When it finishes, the browser opens `http://127.0.0.1:<port>`; sign in as `admin` with the password you just set.
 
-When you install over an existing installation, the wizard reports that existing data was found and keeps the current password: the database is not overwritten and the password is not reset.
+When you install over an existing installation, the wizard reports that existing data was found and keeps the current password: the database is not overwritten and the password is not reset. The old instance does not have to be stopped by hand: setup ends it before copying files, installs the new build and starts it again.
+
+Coming from a script-based install of 1.2.5 or older, the old database sits in `C:\ProgramData\pmb\data\prjmngbom.db`. If `C:\ProgramData\ProjectManager\data` holds no database yet, setup copies that one over and keeps using it, leaving the old directory untouched. A database still held by a running instance is not copied; the log asks you to stop that old service and run setup again.
 
 ## 2. Where things land
 
@@ -44,15 +48,11 @@ Start-ScheduledTask ProjectManager                         # start
 
 Other machines on the LAN reach it at `http://<this-ip>:<port>`, provided the firewall allows it (the setup opens the Domain/Private profiles automatically).
 
-## 3. Upgrading a version that is already installed (v1.2.6 and later)
+## 3. Upgrading a version that is already installed
 
-The service can update itself, so an installed copy usually needs no setup file at all:
+Run the newer setup file over the old one. Setup ends the running instance first, then replaces the program files and starts it again; the database and logs under `C:\ProgramData\ProjectManager\data` are untouched, and an older database migrates itself on startup.
 
-1. Sign in as an administrator. 25 s after start-up the service checks the release feed it was built for (then hourly); when a newer release exists the top bar shows **Update vX.Y.Z**.
-2. Open **Settings → System update**, read the version, size and notes, then press **Download and update**. The service downloads the jar into `C:\ProgramData\ProjectManager\data\update\`, verifies it, swaps it in and restarts the task. The page then says "Updated to vX.Y.Z" and asks you to sign in again (the process, and with it the session, was replaced).
-3. If the new build does not answer within two minutes the old jar is restored automatically. The steps and the outcome are in `data\update\update.log` and `data\update\last-result.json`; the previous jar stays as `pmb.jar.previous`.
-
-Installing a newer setup file over the old one still works and keeps the database and password — use it when the release ships no `.jar` asset, or when the machine cannot reach the release feed.
+There is no need to uninstall the old copy first, and the two entry points (setup file / command-line script) must not coexist on one machine — they share the same data directory.
 
 ## 4. Uninstalling
 
@@ -107,6 +107,7 @@ ISCC.exe ProjectManager-<name>.iss     # variant (includes the body internally)
 | --- | --- |
 | `ProjectManager.iss` | The installer body: port page, password page, service registration hook, uninstall hook; `MyAppURL` and `OutputSuffix` use `#ifndef` defaults so a variant can override them |
 | `setup-service.ps1` | Registers the scheduled task, starts the service, waits for the health check, sets the password through the API, opens the firewall |
+| `stop-instance.ps1` | Ends a running instance before an overwrite install and waits until `pmb.jar` is released |
 | `uninstall-service.ps1` | Stops and removes the task, removes the firewall rule, keeps the data |
 | `build.ps1` | One-shot jlink + ISCC build, discovers variants |
 | `app.ico` / `app.png` | Installer and shortcut icons |

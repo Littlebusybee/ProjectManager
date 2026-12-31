@@ -80,12 +80,23 @@ public class SystemController {
         return repo.dictOptions();
     }
 
+    /** Only the groups the interface knows about; anything else would render as a raw key. */
+    private static final List<String> DICT_KINDS = List.of("bom_category", "milestone_kind",
+            "milestone_status", "phase", "priority", "project_status", "purchase_status",
+            "task_status", "unit");
+
     @PostMapping("/dict")
     public Map<String, Object> addDict(@RequestBody Map<String, Object> body) {
-        String kind = Values.str(body.get("kind"));
-        String value = Values.str(body.get("value"));
+        String kind = Values.str(body.get("kind")).trim();
+        String value = Values.str(body.get("value")).trim();
         if (kind.isEmpty() || value.isEmpty()) {
             throw new ApiException("error.dict_incomplete");
+        }
+        if (!DICT_KINDS.contains(kind)) {
+            throw new ApiException("error.dict_kind", 400, kind);
+        }
+        if (repo.dictExists(kind, value)) {
+            throw new ApiException("error.dict_exists", 400, value);
         }
         repo.addDict(kind, value, Values.str(body.get("label_zh")));
         return Map.of("ok", true);
@@ -106,7 +117,7 @@ public class SystemController {
 
     @PostMapping("/users")
     public Map<String, Object> addUser(@RequestBody Map<String, Object> body, HttpServletRequest req) {
-        String username = Values.str(body.get("username"));
+        String username = Values.str(body.get("username")).trim();
         String password = Values.str(body.get("password"));
         String role = Values.str(body.get("role"), "editor");
         if (username.isEmpty()) {

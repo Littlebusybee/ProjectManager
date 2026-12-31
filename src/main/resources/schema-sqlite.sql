@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
     pwd_hash      TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'editor',
     must_change   INTEGER NOT NULL DEFAULT 0,
-    lang          TEXT DEFAULT 'en',
+    lang          TEXT DEFAULT '',
     created_at    TEXT,
     last_login    TEXT
 );

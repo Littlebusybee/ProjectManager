@@ -216,7 +216,7 @@ public class TaskRepo {
         StringBuilder sets = new StringBuilder();
         List<Object> args = new ArrayList<>();
         for (Map.Entry<String, Object> e : patch.entrySet()) {
-            if (!FIELDS.contains(e.getKey())) {
+            if (!FIELDS.contains(e.getKey()) && !"done_at".equals(e.getKey())) {
                 continue;
             }
             sets.append(sets.length() == 0 ? "" : ",").append(e.getKey()).append(" = ?");
@@ -227,12 +227,19 @@ public class TaskRepo {
         }
         if (patch.containsKey("status")) {
             String st = Values.str(patch.get("status"));
-            sets.append(",done_at = ?");
-            args.add("Done".equals(st) ? Values.now() : "");
+            if (!patch.containsKey("done_at")) {
+                sets.append(",done_at = ?");
+                args.add("Done".equals(st) ? Values.now() : "");
+            }
             // Bulk-complete must land on 100% exactly like a single edit does
             if ("Done".equals(st) && !patch.containsKey("progress")) {
                 sets.append(",progress = ?");
                 args.add(100);
+            }
+            // Reopened rows cannot keep claiming 100%; a row put back in the queue starts from zero
+            if (!"Done".equals(st)) {
+                sets.append(",progress = CASE WHEN COALESCE(progress, 0) >= 100 THEN ? ELSE COALESCE(progress, 0) END");
+                args.add("To Do".equals(st) ? 0 : 99);
             }
             if ("In Progress".equals(st) && !patch.containsKey("act_start")) {
                 sets.append(",act_start = CASE WHEN COALESCE(act_start, '') = '' THEN ? ELSE act_start END");

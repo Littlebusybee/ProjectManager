@@ -89,9 +89,14 @@ public class TaskController {
             v.put("done_at", Values.str(body.get("done_at")));
         }
         v.put("progress", Values.i(v.get("progress"), 0));
-        if ("Done".equals(Values.str(v.get("status")))) {
-            v.put("progress", 100);
+        // A new task entered at 100% is a finished task, even if the form left the status at its default
+        if (!body.containsKey("status") && Values.i(v.get("progress"), 0) >= 100) {
+            v.put("status", "Done");
         }
+        syncStatusProgress(v, Map.of());
+        requireDoneDate(v, Map.of());
+        requireNonNegative(v);
+        requireDict(v, Map.of());
         checkDates(v);
         long id = repo.insert(pid, v);
         system.log(AuthInterceptor.user(req).username(), "New Task", "task", id, name);
@@ -115,9 +120,8 @@ public class TaskController {
         if (data.containsKey("progress")) {
             data.put("progress", Math.max(0, Math.min(100, Values.i(data.get("progress"), 0))));
         }
-        if ("Done".equals(Values.str(data.get("status")))) {
-            data.put("progress", 100);
-        }
+        syncStatusProgress(data, old);
+        requireDoneDate(data, old);
         // Single-field edits are validated against stored values too, so an edit cannot create a conflict
         Map<String, Object> merged = new LinkedHashMap<>(old);
         merged.putAll(data);
@@ -125,6 +129,8 @@ public class TaskController {
                 && !data.containsKey("done_at")) {
             merged.put("done_at", "");
         }
+        requireNonNegative(merged);
+        requireDict(data, old);
         checkDates(merged);
         repo.update(id, data);
         system.log(AuthInterceptor.user(req).username(), "Update Task", "task", id,
@@ -150,9 +156,102 @@ public class TaskController {
         if (ids.isEmpty() || patch.isEmpty()) {
             throw new ApiException("error.missing_ids_or_fields");
         }
+        requireDict(patch, Map.of());
+        // Bulk completion carries the finish date the user picked; it is never filled in silently
+        if ("Done".equals(Values.str(patch.get("status")))) {
+            String date = Values.str(body.get("done_at"));
+            if (date.isEmpty()) {
+                throw new ApiException("error.done_date_required", 400);
+            }
+            patch.put("done_at", date);
+        }
         int n = repo.bulk(ids, patch);
         system.log(AuthInterceptor.user(req).username(), "Bulk Update Tasks", "task", null, n + " rows");
         return Map.of("updated", n);
+    }
+
+    /**
+     * Progress and status are two views of the same fact, so they can never disagree:
+     * a finished task is 100%, 100% means finished, and taking a task off "Done" drops it below 100%.
+     */
+    private void syncStatusProgress(Map<String, Object> data, Map<String, Object> old) {
+        boolean statusGiven = data.containsKey("status");
+        boolean progressGiven = data.containsKey("progress");
+        String oldStatus = Values.str(old.get("status"));
+        String status = statusGiven ? Values.str(data.get("status")) : oldStatus;
+        int progress = progressGiven ? Values.i(data.get("progress"), 0) : Values.i(old.get("progress"), 0);
+
+        // An explicit status wins, the percentage follows it
+        if (statusGiven) {
+            if ("Done".equals(status)) {
+                data.put("progress", 100);
+            } else if (progress >= 100) {
+                // Back to the queue starts from zero, back to work keeps 99% so nothing claims to be finished
+                data.put("progress", "To Do".equals(status) ? 0 : 99);
+            }
+            return;
+        }
+        // The percentage was edited on its own, so the status follows it
+        if (progressGiven && progress < 100 && "Done".equals(oldStatus)) {
+            data.put("status", "In Progress");
+            return;
+        }
+        // Work that has begun is not queued any more: any partial progress takes a "To Do" task off the queue
+        if (progressGiven && progress > 0 && progress < 100 && "To Do".equals(oldStatus)) {
+            data.put("status", "In Progress");
+            return;
+        }
+        if (progress >= 100) {
+            data.put("status", "Done");
+            data.put("progress", 100);
+        }
+    }
+
+    /** A task is only finished on a date, so "Done" without a finish date is rejected instead of silently using today. */
+    private void requireDoneDate(Map<String, Object> data, Map<String, Object> old) {
+        if (!"Done".equals(Values.str(data.get("status")))) {
+            return;
+        }
+        String date = data.containsKey("done_at") ? Values.str(data.get("done_at")) : Values.str(old.get("done_at"));
+        if (date.isEmpty()) {
+            throw new ApiException("error.done_date_required", 400);
+        }
+        if (!data.containsKey("done_at")) {
+            // Keep the stored finish date instead of letting the repository overwrite it with today
+            data.put("done_at", date);
+        }
+    }
+
+    /** Hours are quantities: a negative value would subtract work from every roll-up. */
+    private void requireNonNegative(Map<String, Object> m) {
+        for (String f : List.of("est_hours", "act_hours")) {
+            if (m.containsKey(f) && Values.dbl(m.get(f), 0) < 0) {
+                throw new ApiException("error.negative_number");
+            }
+        }
+    }
+
+    /**
+     * Status, phase and priority come from the dictionaries. A value that is not configured is rejected,
+     * unless it is exactly what the row already holds, so legacy rows stay editable.
+     */
+    private void requireDict(Map<String, Object> data, Map<String, Object> old) {
+        checkDictValue(data, old, "phase", "phase");
+        checkDictValue(data, old, "status", "task_status");
+        checkDictValue(data, old, "priority", "priority");
+    }
+
+    private void checkDictValue(Map<String, Object> data, Map<String, Object> old, String field, String kind) {
+        if (!data.containsKey(field)) {
+            return;
+        }
+        String value = Values.str(data.get(field));
+        if (value.isEmpty() || value.equals(Values.str(old.get(field)))) {
+            return;
+        }
+        if (!system.dictExists(kind, value)) {
+            throw new ApiException("error.not_in_dict", 400, value);
+        }
     }
 
     /** Hard date validation: contradictory data is rejected; single-field edits are merged with stored values first. */
